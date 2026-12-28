@@ -243,6 +243,15 @@
     #shotBtn { min-height: 44px; font-size: 21px; }
     .act-btn { min-height: 34px; }
   }
+
+  /* 세로 고정 기본: 당구대를 돌려 긴 쪽이 세로로 오게 크게 보여 주고,
+     조작 패널은 당구대 아래에 두어 아래로 스크롤해 쓴다 */
+  @media (orientation: portrait) {
+    body { height: auto; min-height: 100dvh; overflow-y: auto; overflow-x: hidden; }
+    .wrap { height: auto; max-width: none; }
+    .table-box { width: 100%; }
+    .lab-tabs { grid-template-columns: repeat(4, 1fr); }
+  }
 </style>
 </head>
 <body>
@@ -894,9 +903,25 @@ function updateThickUI() {
 /* 당구대 크기는 남은 화면 높이에 맞춘다: 제목·안내 멘트·수구 샷 묶음을 빼고
    남는 높이가 모자라면 당구대를 줄여서, 조절한 뒤 바로 쳐도 공이 움직이는
    모습이 스크롤 없이 한 화면에 보인다. */
+var viewRotated = false; // 세로 화면에서는 당구대를 90도 돌려 긴 쪽이 세로로 온다
 function resize() {
   var wrap = document.querySelector(".wrap");
   if (!wrap) return;
+  viewRotated = window.innerHeight >= window.innerWidth;
+  if (viewRotated) {
+    // 화면 너비를 꽉 채워 가장 크게 보여 준다 (패널은 아래로 스크롤)
+    var pAvailW = wrap.clientWidth;
+    if (pAvailW <= 0) return;
+    var pScale = pAvailW / TH;
+    var pwCss = Math.max(120, Math.floor(TH * pScale));
+    var phCss = Math.floor(TW * pScale);
+    canvas.style.width = pwCss + "px";
+    canvas.style.height = phCss + "px";
+    var pdpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(pwCss * pdpr);
+    canvas.height = Math.round(phCss * pdpr);
+    return;
+  }
   var used = 0;
   for (var i = 0; i < wrap.children.length; i++) {
     var child = wrap.children[i];
@@ -1117,9 +1142,16 @@ function drawCueStick(now) {
   ctx.restore();
 }
 function draw(now) {
-  var scale = canvas.width / TW;
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, TW, TH);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (viewRotated) {
+    // 내부 좌표 (x:0..TW, y:0..TH) 를 시계 방향 90도 돌려 그린다
+    var rScale = canvas.width / TH;
+    ctx.setTransform(0, rScale, -rScale, 0, canvas.width, 0);
+  } else {
+    var scale = canvas.width / TW;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  }
   drawTable();
   // 흔적: 수구 노랑, 1적구 주황
   for (var i = 0; i < traces.length; i++) {
@@ -1143,12 +1175,16 @@ function draw(now) {
       ctx.strokeStyle = m[1]; ctx.lineWidth = 3.4;
       ctx.beginPath(); ctx.arc(mx, my, 13, 0, 7); ctx.stroke();
       ctx.beginPath(); ctx.arc(mx, my, 3, 0, 7); ctx.fillStyle = m[1]; ctx.fill();
-      ctx.fillStyle = "rgba(0,0,0,.55)";
       var tw = ctx.measureText(m[2]).width + 12;
       var lx = clamp(mx, tw / 2 + 2, TW - tw / 2 - 2);
       var ly = my < TH / 2 ? my + 34 : my - 24;
-      rr(lx - tw / 2, ly - 16, tw, 22, 7); ctx.fill();
-      ctx.fillStyle = m[1]; ctx.fillText(m[2], lx, ly);
+      ctx.save();
+      ctx.translate(lx, ly);
+      if (viewRotated) ctx.rotate(-Math.PI / 2); // 세로 화면에서도 글자는 똑바로
+      ctx.fillStyle = "rgba(0,0,0,.55)";
+      rr(-tw / 2, -16, tw, 22, 7); ctx.fill();
+      ctx.fillStyle = m[1]; ctx.fillText(m[2], 0, 0);
+      ctx.restore();
     });
     ctx.restore();
   }
@@ -1302,6 +1338,14 @@ function frame(now) {
 /* ================= 입력: 배치·조준 ================= */
 function pointerPos(e) {
   var rect = canvas.getBoundingClientRect();
+  if (viewRotated) {
+    // 돌려 그린 화면 좌표를 내부 당구대 좌표로 되돌린다
+    return {
+      x: (e.clientY - rect.top) / rect.height * TW - RAIL,
+      y: TH - (e.clientX - rect.left) / rect.width * TH - RAIL,
+      scale: TW / rect.height
+    };
+  }
   return {
     x: (e.clientX - rect.left) / rect.width * TW - RAIL,
     y: (e.clientY - rect.top) / rect.height * TH - RAIL,
@@ -1649,6 +1693,7 @@ function refreshControls() {
 }
 
 /* ================= 시작 ================= */
+try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("portrait").catch(function () {}); } catch (err) {}
 resize();
 computePrediction();
 refreshControls();
