@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <link rel="icon" href="data:," />
-<title>당구공 궤적</title>
+<title>당구 시스템 실험실</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; padding: 0; }
@@ -163,6 +163,18 @@
     .fine-item input[type="range"] { height: 26px; flex-basis: 100%; }
   }
   .act-btn { min-width: 0; }
+  .lab-panel { flex:none; margin-top:5px; background:#101a29; border:1px solid #2b405e; border-radius:14px; padding:6px 10px; }
+  .lab-head { display:flex; align-items:center; gap:8px; }
+  .lab-head .box-title { margin:0; white-space:nowrap; font-size:15px; color:#ffd94d; }
+  .lab-tabs { flex:1; display:grid; grid-template-columns:repeat(11,1fr); gap:4px; min-width:0; }
+  .lab-tabs .pill { min-height:30px; font-size:12px; padding:2px 1px; }
+  #labSetupBtn { flex:none; min-height:32px; padding:4px 12px; border-radius:10px; border:1px solid #ffd21f; background:#ffd21f; color:#231a00; font-size:14px; font-weight:800; cursor:pointer; font-family:inherit; }
+  .lab-info { display:flex; gap:10px; align-items:baseline; margin-top:4px; font-size:13.5px; line-height:1.35; }
+  #labFormula { font-weight:800; color:#eef3f8; white-space:nowrap; }
+  #labDesc { color:#9fb4cc; flex:1; min-width:0; }
+  #labNums { font-weight:800; color:#ffd94d; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  @media (max-width:900px){ .lab-tabs{grid-template-columns:repeat(5,1fr);} .lab-info{flex-wrap:wrap;} #labDesc{flex-basis:100%; order:3;} }
+  @media (max-height:540px){ .lab-tabs .pill{min-height:25px;font-size:11px;} .lab-info{font-size:12px;margin-top:2px;} .lab-panel{padding:4px 8px;} }
   @media (max-width: 720px) {
     body { padding: 6px 6px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
     .title-row h1 { font-size: 18px; }
@@ -236,7 +248,7 @@
 <body>
 <div class="wrap">
   <div class="title-row">
-    <h1>당구공 궤적</h1>
+    <h1>당구 시스템 실험실</h1>
     <button class="icon-btn" id="soundBtn" aria-label="소리 켜기/끄기" title="소리">🔊</button>
   </div>
   <div class="table-box"><canvas id="table" aria-label="당구대"></canvas></div>
@@ -347,6 +359,20 @@
       <div class="fine-item"><label for="spinRange">회전 유지</label><input type="range" id="spinRange" min="50" max="150" step="1" value="100"><output id="spinVal">100%</output></div>
     </div>
   </div>
+
+  <!-- 3쿠션 시스템 실험실: 시스템 고르기 → 자동 배치 → 숫자·겨냥·도착 오차 비교 -->
+  <div class="lab-panel" aria-label="3쿠션 시스템 실험실">
+    <div class="lab-head">
+      <p class="box-title">시스템 실험실</p>
+      <div class="lab-tabs" id="labTabs"></div>
+      <button id="labSetupBtn">자동 배치</button>
+    </div>
+    <div class="lab-info">
+      <span id="labFormula">시스템을 고르면 자동 배치됩니다</span>
+      <span id="labDesc">당점·세기·천·공 상태를 바꿔 도착 오차가 어떻게 변하는지 실험해 보세요.</span>
+      <span id="labNums"></span>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -421,6 +447,82 @@ var resultText = null;
 var hintShown = true;
 var prediction = null;
 var drag = null;      // {type:'cue'|'red'|'aim'|'cueStick', ...}
+
+/* ================= 3쿠션 시스템 실험실 =================
+   숫자는 각 시스템의 읽는 법을 따른 대표 배치값이다. 출처마다 숫자 읽는 법과
+   보정이 갈리는 시스템은 화면에 근사 표시를 한다. arrivalMap은 도착 쿠션
+   좌표를 시스템 숫자로 바꾸는 선형 눈금(10 = 다이아몬드 한 칸이 기본). */
+var currentSystem = null;
+var labActual = null; // 샷 후 실제 도착 {value,error,wall}
+var SYSTEMS = [
+ { id:"fivehalf", name:"파이브앤하프", short:"파이브앤하프",
+   formula:"수구수 50 − 도착 20 = 겨냥 30",
+   desc:"장→단→장 뒤돌리기. 순회전 3팁·중간 세기가 기준입니다.",
+   cue:[90,80], red:null, aimPt:[625,500], arrPt:[750,0],
+   startN:50, aimN:30, arrN:20, tipSide:-3, tipVert:0, power:5,
+   arrIndex:3, arrWall:"T", map:{axis:"x", a:1000, b:0, na:0, nb:80} },
+ { id:"plus", name:"플러스", short:"플러스",
+   formula:"출발 0 + 겨냥 50 = 도착 50",
+   desc:"단쿠션을 먼저 맞히는 앞돌리기 길. 순회전 2팁(1시 반)이 기준입니다.",
+   cue:[169,430], red:null, aimPt:[0,235], arrPt:[625,500],
+   startN:0, aimN:50, arrN:50, tipSide:2, tipVert:1, power:5,
+   arrIndex:3, arrWall:"B", map:{axis:"x", a:0, b:1000, na:0, nb:80} },
+ { id:"plus2", name:"플러스2", short:"플러스2", approx:true,
+   formula:"겨냥 3칸 + 2 = 도착 5칸 (근사)",
+   desc:"코너 가까이 출발할 때 단쿠션 겨냥보다 두 칸 위로 돌아오는 길입니다.",
+   cue:[127,443], red:null, aimPt:[0,284], arrPt:[625,500],
+   startN:10, aimN:3, arrN:5, tipSide:2, tipVert:1, power:5,
+   arrIndex:3, arrWall:"B", map:{axis:"x", a:0, b:1000, na:0, nb:8} },
+ { id:"half", name:"하프·노잉글리쉬", short:"하프",
+   formula:"출발 84 ÷ 2 = 겨냥 42 (근사)",
+   desc:"옆회전 없이 윗당점으로 쳐 먼 코너 쪽으로 돌아오는 기본 길입니다.",
+   cue:[233,295], red:null, aimPt:[472,500], arrPt:[1000,0],
+   startN:84, aimN:42, arrN:0, tipSide:0, tipVert:1, power:4,
+   arrIndex:3, arrWall:"T", map:{axis:"x", a:1000, b:0, na:0, nb:80} },
+ { id:"ball", name:"볼 시스템", short:"볼 시스템", approx:true,
+   formula:"기울기+1적구+도착 = 두께+당점 (근사)",
+   desc:"1적구 위치와 도착으로 두께 4/8·순회전 2팁을 정한 옆돌리기 배치입니다.",
+   cue:[230.4,378.8], red:[487.2,267.2], thick:0.5, thickSide:1, aimPt:[487,267], arrPt:[750,500],
+   startN:2, aimN:"4/8", arrN:20, tipSide:2, tipVert:0, power:6,
+   arrIndex:3, arrWall:"B", map:{axis:"x", a:1000, b:0, na:0, nb:80} },
+ { id:"reverse", name:"리버스", short:"리버스", approx:true,
+   formula:"겨냥 = 수구 50 − 도착 10 + 보정 (근사)",
+   desc:"역회전 3팁으로 짧게 꺾어 단쿠션 쪽 도착을 노리는 길입니다.",
+   cue:[231,155], red:null, aimPt:[522,500], arrPt:[1000,375],
+   startN:50, aimN:40, arrN:10, tipSide:3, tipVert:0, power:5,
+   arrIndex:3, arrWall:"R", map:{axis:"y", a:500, b:0, na:0, nb:40} },
+ { id:"double", name:"더블쿠션", short:"더블쿠션", approx:true,
+   formula:"장장단, 도착 20을 노립니다 (근사)",
+   desc:"장→장→단으로 두 장쿠션을 거쳐 단쿠션에 도착하는 길입니다.",
+   cue:[228,325], red:null, aimPt:[498,0], arrPt:[1000,250],
+   startN:10, aimN:10, arrN:20, tipSide:-1, tipVert:-1, power:6,
+   arrIndex:3, arrWall:"R", map:{axis:"y", a:500, b:0, na:0, nb:40} },
+ { id:"sunrise", name:"일출일몰", short:"일출일몰", approx:true,
+   formula:"수구 0 + 1적구 1 + 도착 2 = 3팁 (근사)",
+   desc:"얇게 비껴치며 합계만큼 회전을 주는 비껴치기 배치, 두께 2/8이 기준입니다.",
+   cue:[248,349], red:[535,355], thick:0.25, thickSide:1, aimPt:[535,355], arrPt:[750,0],
+   startN:0, aimN:"2/8", arrN:2, tipSide:3, tipVert:1, power:8,
+   arrIndex:3, arrWall:"T", map:{axis:"x", a:1000, b:0, na:0, nb:8} },
+ { id:"sym30", name:"30 대칭", short:"30 대칭", approx:true,
+   formula:"겨냥은 늘 30, 도착은 출발과 대칭 (근사)",
+   desc:"반대 장쿠션 30을 겨냥하고 좌상단 당점으로 출발과 대칭 자리에 도착합니다.",
+   cue:[621,408], red:null, aimPt:[375,0], arrPt:[625,0],
+   startN:50, aimN:30, arrN:50, tipSide:-3, tipVert:1, power:5,
+   arrIndex:4, arrWall:"T", map:{axis:"x", a:0, b:1000, na:0, nb:80} },
+ { id:"rodriguez", name:"로드리게스", short:"로드리게스", approx:true,
+   formula:"적구 간격 2 ÷ 2 = 2쿠션 1 (근사)",
+   desc:"장쿠션 가까운 1적구를 4/8 두께·무회전 중하단으로 맞혀 2쿠션 지점을 잡는 옆돌리기입니다.",
+   cue:[591,340], red:[686,101], thick:0.5, thickSide:-1, aimPt:[686,101], arrPt:[0,375],
+   startN:2, aimN:"4/8", arrN:1, tipSide:0, tipVert:-1, power:7,
+   arrIndex:2, arrWall:"L", map:{axis:"y", a:500, b:0, na:0, nb:4} },
+ { id:"jejari", name:"제자리 시스템", short:"제자리", approx:true, returnHome:true,
+   formula:"쿠션을 돌아 출발 자리로 (근사 실험)",
+   desc:"표준 공식이 없어, 수구가 쿠션을 돌아 출발 자리 근처로 돌아오는 길을 실험합니다.",
+   cue:[430.6,364.1], red:null, aimPt:[557.3,500], arrPt:[431,364],
+   startN:"출발 자리", aimN:"아래 장쿠션", arrN:"출발 자리", tipSide:-2, tipVert:0, power:5,
+   arrIndex:3, arrWall:"T", map:{axis:"x", a:1000, b:0, na:0, nb:80} }
+];
+
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
@@ -538,7 +640,7 @@ function stepBall(b, dt, st, isCue, events) {
     b.wy = ny * (-wn * 0.62) + ty * (wt * 0.58);
     b.side *= P.spinKeep;
     if (isCue) st.cueCushions++; else st.redCushions++;
-    events.push({ type: "cushion", isCue: isCue, x: b.x, y: b.y, impact: impact });
+    events.push({ type: "cushion", isCue: isCue, x: b.x, y: b.y, impact: impact, wall: hitWall });
   }
 }
 function stepPhysics(st, dt) {
@@ -581,6 +683,8 @@ function bothStopped(st) {
 /* ================= 예상 길 ================= */
 function computePrediction() {
   var st = launchState();
+  var cueHits = [];
+  var returnDist = null; // 3쿠션 뒤 출발 자리에 가장 가까이 온 거리
   var cuePts = [{ x: st.cue.x, y: st.cue.y }];
   var redPts = [];
   var redStarted = false;
@@ -590,7 +694,7 @@ function computePrediction() {
     t += dt; sinceMark += dt;
     var marked = false;
     for (var i = 0; i < ev.length; i++) {
-      if (ev[i].type === "cushion" && ev[i].isCue) { cuePts.push({ x: st.cue.x, y: st.cue.y }); marked = true; }
+      if (ev[i].type === "cushion" && ev[i].isCue) { cuePts.push({ x: st.cue.x, y: st.cue.y }); cueHits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); marked = true; }
       if (ev[i].type === "ball") { cuePts.push({ x: st.cue.x, y: st.cue.y }); marked = true; }
       if (ev[i].type === "cushion" && !ev[i].isCue && redStarted) redPts.push({ x: st.red.x, y: st.red.y });
     }
@@ -602,6 +706,10 @@ function computePrediction() {
       sinceMark = 0;
       if (!marked) cuePts.push({ x: st.cue.x, y: st.cue.y });
       if (redStarted) redPts.push({ x: st.red.x, y: st.red.y });
+    }
+    if (st.cueCushions >= 3) {
+      var rd = dist(st.cue.x, st.cue.y, cue.x, cue.y);
+      if (returnDist === null || rd < returnDist) returnDist = rd;
     }
     if (t > 0.15 && bothStopped(st)) break;
   }
@@ -623,9 +731,71 @@ function computePrediction() {
   }
   prediction = {
     cuePts: cuePts, redPts: redPts, hit: st.hit, ghost: st.ghost,
-    cueCushions: st.cueCushions, thickness: thickness
+    cueCushions: st.cueCushions, thickness: thickness, cueHits: cueHits, returnDist: returnDist
   };
   updateStatus();
+  updateLabUI();
+}
+
+/* 시스템 도착 숫자 환산과 오차 */
+function labArrival(sys, hits, returnDist) {
+  if (sys && sys.returnHome) {
+    if (returnDist === null || returnDist === undefined) return null;
+    var 칸 = returnDist / 125; // 다이아몬드 한 칸 단위
+    return { wall: "HOME", value: 칸, error: 칸 };
+  }
+  if (!sys || !hits || hits.length < sys.arrIndex) return null;
+  var h = hits[sys.arrIndex - 1];
+  if (h.wall !== sys.arrWall) return { wall: h.wall, value: null, error: null };
+  var coord = sys.map.axis === "x" ? h.x : h.y;
+  var value = sys.map.na + (coord - sys.map.a) * (sys.map.nb - sys.map.na) / (sys.map.b - sys.map.a);
+  return { wall: h.wall, value: value, error: value - sys.arrN };
+}
+function fmtErr(e) {
+  if (e === null || e === undefined) return "—";
+  return (e > 0 ? "+" : "") + e.toFixed(1);
+}
+function updateLabUI() {
+  var tabs = document.getElementById("labTabs");
+  if (!tabs) return;
+  for (var i = 0; i < tabs.children.length; i++)
+    tabs.children[i].classList.toggle("on", currentSystem && SYSTEMS[i].id === currentSystem.id);
+  var f = document.getElementById("labFormula"), d = document.getElementById("labDesc"), n = document.getElementById("labNums");
+  if (!currentSystem) { n.textContent = ""; return; }
+  f.textContent = currentSystem.name + " · " + currentSystem.formula;
+  d.textContent = currentSystem.desc + " 권장 당점 " +
+    (currentSystem.tipSide === 0 ? "중심" : (currentSystem.tipSide < 0 ? "좌" : "우") + Math.abs(currentSystem.tipSide) + "팁") +
+    " · 세기 " + currentSystem.power + " (바꿔 실험 가능)";
+  var exp = prediction ? labArrival(currentSystem, prediction.cueHits, prediction.returnDist) : null;
+  var txt = "출발 " + currentSystem.startN + " · 겨냥 " + currentSystem.aimN + " · 도착 " + currentSystem.arrN;
+  if (currentSystem.returnHome) {
+    txt = "출발 자리 표시 · 예상: 3쿠션 뒤 출발 자리까지 " +
+      (exp ? exp.error.toFixed(2) + "칸" : "—");
+    if (labActual) txt += " · 실제: " + labActual.error.toFixed(2) + "칸";
+  } else {
+    txt += " · 예상 오차 " + (exp && exp.error !== null ? fmtErr(exp.error) : "도착 쿠션 다름");
+    if (labActual) txt += " · 실제 오차 " + (labActual.error !== null ? fmtErr(labActual.error) : "도착 쿠션 다름");
+  }
+  n.textContent = txt;
+}
+function applySystem(sys) {
+  if (phase !== "aim") return;
+  currentSystem = sys; labActual = null;
+  cue.x = sys.cue[0]; cue.y = sys.cue[1];
+  if (sys.red) { red.present = true; red.x = sys.red[0]; red.y = sys.red[1]; }
+  else red.present = false;
+  tipSide = sys.tipSide; tipVert = sys.tipVert; power = sys.power;
+  document.getElementById("power").value = power;
+  traces = []; resultText = null; hintShown = false;
+  if (sys.thick !== undefined) {
+    thickSide = sys.thickSide;
+    var dd = Math.max(dist(cue.x, cue.y, red.x, red.y), R * 2);
+    var alpha = Math.asin(clamp(R * 2 * (1 - sys.thick) / dd, 0, 0.999));
+    aim = Math.atan2(red.y - cue.y, red.x - cue.x) + thickSide * alpha;
+  } else {
+    aim = Math.atan2(sys.aimPt[1] - cue.y, sys.aimPt[0] - cue.x);
+  }
+  settingsChanged();
 }
 function thicknessLabel(t) {
   if (t === null) return null;
@@ -751,7 +921,7 @@ window.addEventListener("orientationchange", function () { setTimeout(resize, 60
 /* 두께 칸이 사라지거나 안내 멘트 줄 수가 바뀌면 당구대 크기를 다시 맞춘다 */
 if (window.ResizeObserver) {
   var layoutObserver = new ResizeObserver(function () { resize(); });
-  [".title-row", ".status-row", ".panel", ".cond-panel"].forEach(function (sel) {
+  [".title-row", ".status-row", ".panel", ".cond-panel", ".lab-panel"].forEach(function (sel) {
     var el = document.querySelector(sel);
     if (el) layoutObserver.observe(el);
   });
@@ -962,6 +1132,26 @@ function draw(now) {
     }
   }
   drawPrediction(now);
+
+  if (currentSystem) {
+    // 시스템 겨냥·도착 지점 표시
+    ctx.save();
+    ctx.font = "800 17px sans-serif"; ctx.textAlign = "center";
+    [[currentSystem.aimPt, "#7fd0ff", "겨냥 " + currentSystem.aimN],
+     [currentSystem.arrPt, "#8dff9a", currentSystem.returnHome ? "출발 자리" : "도착 " + currentSystem.arrN]].forEach(function (m) {
+      var mx = RAIL + clamp(m[0][0], 6, W - 6), my = RAIL + clamp(m[0][1], 6, H - 6);
+      ctx.strokeStyle = m[1]; ctx.lineWidth = 3.4;
+      ctx.beginPath(); ctx.arc(mx, my, 13, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx, my, 3, 0, 7); ctx.fillStyle = m[1]; ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,.55)";
+      var tw = ctx.measureText(m[2]).width + 12;
+      var lx = clamp(mx, tw / 2 + 2, TW - tw / 2 - 2);
+      var ly = my < TH / 2 ? my + 34 : my - 24;
+      rr(lx - tw / 2, ly - 16, tw, 22, 7); ctx.fill();
+      ctx.fillStyle = m[1]; ctx.fillText(m[2], lx, ly);
+    });
+    ctx.restore();
+  }
   if (red.present) {
     var alpha = (drag && drag.type === "red" && !redInside()) ? 0.45 : 1;
     drawBall(red, true, alpha);
@@ -1015,7 +1205,7 @@ function launch() {
   shotInfo = {
     cueTrace: { kind: "cue", pts: [{ x: cue.x, y: cue.y }] },
     redTrace: null, redStart: { x: red.x, y: red.y },
-    hit: false, cueCushions: 0, t: 0
+    hit: false, cueCushions: 0, t: 0, hits: [], returnDist: null, startX: cue.x, startY: cue.y
   };
   traces.push(shotInfo.cueTrace);
   sndCueHit(power);
@@ -1030,6 +1220,13 @@ function finishShot() {
   var parts = [];
   if (red.present) parts.push(shotInfo.hit ? "1적구 맞힘" : "1적구 빗나감");
   parts.push("수구 쿠션 " + shotInfo.cueCushions + "회");
+  if (currentSystem) {
+    labActual = labArrival(currentSystem, shotInfo.hits, shotInfo.returnDist);
+    parts.push(currentSystem.returnHome
+      ? currentSystem.name + ": 3쿠션 뒤 출발 자리까지 " + (labActual ? labActual.error.toFixed(2) + "칸" : "—")
+      : currentSystem.name + " 도착 오차 " +
+        (labActual && labActual.error !== null ? fmtErr(labActual.error) : "도착 쿠션 다름"));
+  }
   resultText = parts.join(" · ") + " — 노란 선이 수구, 주황 선이 1적구 흔적";
   shotInfo = null;
   sndStop();
@@ -1060,7 +1257,7 @@ function frame(now) {
           sndBallHit(ev[i].impact);
           flashes.push({ x: ev[i].x, y: ev[i].y, t: now, color: "#ffd21f" });
         } else if (ev[i].type === "cushion") {
-          if (ev[i].isCue) shotInfo.cueCushions++;
+          if (ev[i].isCue) { shotInfo.cueCushions++; shotInfo.hits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); }
           sndCushion(ev[i].impact);
           flashes.push({ x: ev[i].x, y: ev[i].y, t: now, color: ev[i].isCue ? "#ffffff" : "#ff9a6a" });
         }
@@ -1087,6 +1284,10 @@ function frame(now) {
     }
     if (rollGain && soundOn)
       rollGain.gain.value = clamp(Math.max(speed(cue), speed(red)) / 2600, 0, 0.30);
+    if (shotInfo.cueCushions >= 3) {
+      var rd2 = dist(cue.x, cue.y, shotInfo.startX, shotInfo.startY);
+      if (shotInfo.returnDist === null || rd2 < shotInfo.returnDist) shotInfo.returnDist = rd2;
+    }
     shotInfo.t += dtReal;
     if ((shotInfo.t > 0.25 && bothStopped(live)) || shotInfo.t > 22) {
       cp.push({ x: cue.x, y: cue.y });
@@ -1391,6 +1592,22 @@ document.querySelectorAll("#ballGroup .pill").forEach(function (b) {
     settingsChanged();
   });
 });
+
+/* 시스템 실험실 탭 */
+(function buildLabTabs() {
+  var tabs = document.getElementById("labTabs");
+  SYSTEMS.forEach(function (sys) {
+    var b = document.createElement("button");
+    b.className = "pill"; b.textContent = sys.short;
+    b.title = sys.name;
+    b.addEventListener("click", function () { ensureAudio(); applySystem(sys); tone(740, 0.08, 0.07); });
+    tabs.appendChild(b);
+  });
+  document.getElementById("labSetupBtn").addEventListener("click", function () {
+    ensureAudio();
+    if (currentSystem) applySystem(currentSystem);
+  });
+})();
 document.getElementById("soundBtn").addEventListener("click", function () {
   soundOn = !soundOn;
   this.textContent = soundOn ? "🔊" : "🔇";

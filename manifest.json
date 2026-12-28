@@ -1,6 +1,6 @@
 {
-  "name": "당구공 궤적",
-  "short_name": "당구공 궤적",
+  "name": "당구 시스템 실험실",
+  "short_name": "당구 시스템 실험실",
   "start_url": ".",
   "display": "standalone",
   "orientation": "any",
