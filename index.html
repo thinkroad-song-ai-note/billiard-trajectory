@@ -136,6 +136,32 @@
   .act-btn:disabled { opacity: .4; cursor: default; }
   .act-btn:active:not(:disabled) { background: #2a3c58; }
   .panel > section { min-width: 0; }
+  .cond-panel {
+    flex: none; margin-top: 5px; background: #131e2d; border: 1px solid #27374e;
+    border-radius: 14px; padding: 6px 12px;
+    display: grid; grid-template-columns: auto auto 1fr; gap: 4px 18px; align-items: center;
+  }
+  .cond-group { display: flex; align-items: center; gap: 5px; }
+  .cond-group .box-title { margin: 0 2px 0 0; white-space: nowrap; }
+  .cond-group .pill { flex: none; padding: 4px 10px; min-height: 31px; }
+  .fine-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 14px; min-width: 0; }
+  .fine-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .fine-item label { font-size: 13px; font-weight: 700; color: #9fb4cc; white-space: nowrap; }
+  .fine-item output { font-size: 13px; font-weight: 800; color: #ffd94d; width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+  .fine-item input[type="range"] { height: 30px; }
+  @media (max-width: 900px) {
+    .cond-panel { grid-template-columns: 1fr 1fr; }
+    .fine-row { grid-column: 1 / -1; }
+  }
+  @media (max-width: 720px) {
+    .cond-panel { padding: 5px 8px; gap: 3px 8px; }
+    .cond-group .pill { padding: 3px 6px; font-size: 12.5px; min-height: 29px; }
+    .fine-row { grid-template-columns: repeat(3, 1fr); gap: 2px 8px; }
+    .fine-item { flex-wrap: wrap; gap: 2px 4px; }
+    .fine-item label { font-size: 12px; }
+    .fine-item output { width: auto; font-size: 12px; }
+    .fine-item input[type="range"] { height: 26px; flex-basis: 100%; }
+  }
   .act-btn { min-width: 0; }
   @media (max-width: 720px) {
     body { padding: 6px 6px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
@@ -206,7 +232,7 @@
     .act-btn { min-height: 34px; }
   }
 </style>
-<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b6b3a"><link rel="icon" href="icon-192.png"></head>
+</head>
 <body>
 <div class="wrap">
   <div class="title-row">
@@ -300,6 +326,27 @@
       </div>
     </section>
   </div>
+
+  <!-- 천·공 상태와 미세 조절: 실제 당구대 상태에 맞춰 길 변화를 연구한다 -->
+  <div class="cond-panel" aria-label="천과 공 상태 조절">
+    <div class="cond-group" id="clothGroup">
+      <p class="box-title">천 상태</p>
+      <button class="pill" data-cloth="new">새 천</button>
+      <button class="pill on" data-cloth="normal">보통</button>
+      <button class="pill" data-cloth="old">낡은 천</button>
+    </div>
+    <div class="cond-group" id="ballGroup">
+      <p class="box-title">공 상태</p>
+      <button class="pill" data-ball="clean">깨끗함</button>
+      <button class="pill on" data-ball="normal">보통</button>
+      <button class="pill" data-ball="dirty">초크·먼지 많음</button>
+    </div>
+    <div class="fine-row">
+      <div class="fine-item"><label for="frictionRange">천 마찰</label><input type="range" id="frictionRange" min="70" max="140" step="1" value="100"><output id="frictionVal">100%</output></div>
+      <div class="fine-item"><label for="cushionRange">쿠션 반발</label><input type="range" id="cushionRange" min="75" max="112" step="1" value="100"><output id="cushionVal">100%</output></div>
+      <div class="fine-item"><label for="spinRange">회전 유지</label><input type="range" id="spinRange" min="50" max="150" step="1" value="100"><output id="spinVal">100%</output></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -309,10 +356,45 @@ var W = 1000, H = 500;          // 경기면 크기 (내부 좌표)
 var RAIL = 46;                  // 쿠션+레일 두께
 var TW = W + RAIL * 2, TH = H + RAIL * 2;
 var R = 19;                     // 공 반지름
-var SLIDE_MU = 430;             // 미끄럼 마찰 가속도
-var ROLL_MU = 58;               // 구름 저항
-var CUSHION_E = 0.80;           // 쿠션 반발
-var BALL_E = 0.96;              // 공끼리 반발
+/* 기본 계수는 파이브앤하프 기준 배치(50-30=20, 50-40=10, 60-40=20, 70-40=30,
+   중간 세기·순회전 3팁)로 3쿠션 도착점이 시스템 숫자에 가깝도록 맞춘 값이다. */
+var BASE = {
+  slide: 460,        // 미끄럼 마찰 가속도 (미끄러짐→굴러감 구간 감속·휘어짐)
+  roll: 36,          // 구름 저항
+  rollV: 0.004,      // 속도에 비례하는 저항
+  cushionE: 0.80,    // 쿠션 반발 (법선 속도 감소)
+  cushionTang: 0.84, // 쿠션 접선 속도 유지율
+  sideKick: 0.48,    // 옆회전이 쿠션 반사각을 꺾는 정도
+  spinDecay: 0.07,   // 굴러가며 옆회전이 풀리는 속도
+  spinKeep: 0.92,    // 쿠션 후 옆회전 유지율
+  swerve: 5          // 미끄럼 구간 옆회전 휘어짐
+};
+var BALL_E = 0.96;   // 공끼리 반발
+var clothState = "normal";   // new | normal | old
+var ballState = "normal";    // clean | normal | dirty
+var fineFriction = 100, fineCushion = 100, fineSpin = 100; // 미세 조절 %
+function phys() {
+  var cloth = { new: { f: 0.82, e: 1.03, spin: 1.18 },
+                normal: { f: 1, e: 1, spin: 1 },
+                old: { f: 1.30, e: 0.94, spin: 0.74 } }[clothState];
+  var ball = { clean: { f: 0.90, spin: 1.14, throw: 0.8 },
+               normal: { f: 1, spin: 1, throw: 1 },
+               dirty: { f: 1.24, spin: 0.68, throw: 1.5 } }[ballState];
+  var fric = cloth.f * ball.f * fineFriction / 100;
+  var spin = cloth.spin * ball.spin * fineSpin / 100;
+  return {
+    slide: BASE.slide * fric,
+    roll: BASE.roll * fric,
+    rollV: BASE.rollV * fric,
+    cushionE: Math.min(0.92, BASE.cushionE * cloth.e * fineCushion / 100),
+    cushionTang: BASE.cushionTang,
+    sideKick: BASE.sideKick * Math.min(1.5, spin),
+    spinDecay: BASE.spinDecay / Math.max(0.35, spin),
+    spinKeep: Math.min(0.98, BASE.spinKeep * (0.75 + 0.25 * spin)),
+    swerve: BASE.swerve * fric,
+    throwMul: ball.throw
+  };
+}
 
 var canvas = document.getElementById("table");
 var ctx = canvas.getContext("2d");
@@ -396,7 +478,7 @@ function sndStop() { tone(880, 0.12, 0.10); setTimeout(function () { tone(1174, 
 
 /* ================= 물리 ================= */
 function launchState() {
-  var v0 = 180 + power * 95;
+  var v0 = 240 + power * 120; // 세기 5가 파이브앤하프 기준 중간 세기
   var dx = Math.cos(aim), dy = Math.sin(aim);
   var follow = [ -1.30, -0.80, 0, 0.80, 1.45 ][tipVert + 2]; // 끌어..밀기
   return {
@@ -407,13 +489,14 @@ function launchState() {
   };
 }
 function stepBall(b, dt, st, isCue, events) {
+  var P = phys();
   var sp = speed(b);
   if (sp > 0 || Math.abs(b.wx) > 0 || Math.abs(b.wy) > 0) {
     var ux = b.vx - b.wx, uy = b.vy - b.wy;
     var us = Math.sqrt(ux * ux + uy * uy);
     if (us > 14) {
       // 미끄럼: 마찰이 속도를 줄이고 회전을 만든다 (밀기/끌어치기 효과의 핵심)
-      var a = SLIDE_MU * dt;
+      var a = P.slide * dt;
       if (a > us / 3.5) a = us / 3.5;
       var ax = -ux / us * a, ay = -uy / us * a;
       b.vx += ax; b.vy += ay;
@@ -421,18 +504,18 @@ function stepBall(b, dt, st, isCue, events) {
       // 옆회전에 의한 살짝 휘는 길
       if (sp > 30 && b.side !== 0) {
         var px = -b.vy / sp, py = b.vx / sp;
-        var swerve = b.side * 16 * Math.min(1, us / 260) * dt;
+        var swerve = b.side * P.swerve * Math.min(1, us / 260) * dt;
         b.vx += px * swerve; b.vy += py * swerve;
       }
     } else {
       // 구름 저항
       if (sp > 0) {
-        var ns = Math.max(0, sp - ROLL_MU * dt - sp * 0.045 * dt);
+        var ns = Math.max(0, sp - P.roll * dt - sp * P.rollV * dt);
         b.vx *= ns / sp; b.vy *= ns / sp;
       }
       b.wx = b.vx; b.wy = b.vy;
     }
-    b.side *= Math.exp(-0.22 * dt);
+    b.side *= Math.exp(-P.spinDecay * dt); // 굴러가며 옆회전이 서서히 풀린다
     b.x += b.vx * dt; b.y += b.vy * dt;
   }
   // 쿠션
@@ -445,15 +528,15 @@ function stepBall(b, dt, st, isCue, events) {
     var vn = b.vx * nx + b.vy * ny;              // 법선 성분 (음수)
     var tx = ny, ty = -nx;                        // 진행 방향 오른쪽 접선
     var vt = b.vx * tx + b.vy * ty;
-    var vn2 = -vn * CUSHION_E;
-    var vt2 = vt * 0.90 + b.side * 0.30 * impact; // 옆회전이 쿠션 후 길을 꺾는다
+    var vn2 = -vn * P.cushionE; // 쿠션에서 법선 속도가 줄어든다
+    var vt2 = vt * P.cushionTang + b.side * P.sideKick * impact; // 옆회전이 쿠션 반사각을 꺾는다
     b.vx = nx * vn2 + tx * vt2;
     b.vy = ny * vn2 + ty * vt2;
     // 회전도 반사시켜 약하게 남긴다
     var wn = b.wx * nx + b.wy * ny, wt = b.wx * tx + b.wy * ty;
-    b.wx = nx * (-wn * 0.55) + tx * (wt * 0.75);
-    b.wy = ny * (-wn * 0.55) + ty * (wt * 0.75);
-    b.side *= 0.55;
+    b.wx = nx * (-wn * 0.62) + tx * (wt * 0.58);
+    b.wy = ny * (-wn * 0.62) + ty * (wt * 0.58);
+    b.side *= P.spinKeep;
     if (isCue) st.cueCushions++; else st.redCushions++;
     events.push({ type: "cushion", isCue: isCue, x: b.x, y: b.y, impact: impact });
   }
@@ -477,8 +560,8 @@ function stepPhysics(st, dt) {
         b.vx += j * nx; b.vy += j * ny;
         // 옆회전의 살짝 끌고 가는 효과(스로우)
         var tx = -ny, ty = nx;
-        b.vx += tx * a.side * 0.035 * rel;
-        b.vy += ty * a.side * 0.035 * rel;
+        b.vx += tx * a.side * 0.035 * phys().throwMul * rel;
+        b.vy += ty * a.side * 0.035 * phys().throwMul * rel;
         a.side *= 0.85;
         events.push({ type: "ball", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, impact: rel });
       }
@@ -668,7 +751,7 @@ window.addEventListener("orientationchange", function () { setTimeout(resize, 60
 /* 두께 칸이 사라지거나 안내 멘트 줄 수가 바뀌면 당구대 크기를 다시 맞춘다 */
 if (window.ResizeObserver) {
   var layoutObserver = new ResizeObserver(function () { resize(); });
-  [".title-row", ".status-row", ".panel"].forEach(function (sel) {
+  [".title-row", ".status-row", ".panel", ".cond-panel"].forEach(function (sel) {
     var el = document.querySelector(sel);
     if (el) layoutObserver.observe(el);
   });
@@ -1283,6 +1366,31 @@ document.getElementById("redBtn").addEventListener("click", function () {
   settingsChanged();
   tone(red.present ? 740 : 440, 0.09, 0.08);
 });
+/* 천·공 상태 탭과 미세 조절 슬라이더 */
+document.querySelectorAll("#clothGroup .pill").forEach(function (b) {
+  b.addEventListener("click", function () {
+    ensureAudio(); clothState = b.getAttribute("data-cloth");
+    document.querySelectorAll("#clothGroup .pill").forEach(function (x) { x.classList.toggle("on", x === b); });
+    settingsChanged();
+  });
+});
+document.querySelectorAll("#ballGroup .pill").forEach(function (b) {
+  b.addEventListener("click", function () {
+    ensureAudio(); ballState = b.getAttribute("data-ball");
+    document.querySelectorAll("#ballGroup .pill").forEach(function (x) { x.classList.toggle("on", x === b); });
+    settingsChanged();
+  });
+});
+[["frictionRange", "frictionVal", function (v) { fineFriction = v; }],
+ ["cushionRange", "cushionVal", function (v) { fineCushion = v; }],
+ ["spinRange", "spinVal", function (v) { fineSpin = v; }]].forEach(function (cfg) {
+  var input = document.getElementById(cfg[0]), out = document.getElementById(cfg[1]);
+  input.addEventListener("input", function () {
+    cfg[2](parseInt(input.value, 10));
+    out.textContent = input.value + "%";
+    settingsChanged();
+  });
+});
 document.getElementById("soundBtn").addEventListener("click", function () {
   soundOn = !soundOn;
   this.textContent = soundOn ? "🔊" : "🔇";
@@ -1329,5 +1437,5 @@ computePrediction();
 refreshControls();
 requestAnimationFrame(frame);
 </script>
-<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}</script></body>
+</body>
 </html>
