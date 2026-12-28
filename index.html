@@ -127,7 +127,7 @@
   #shotBtn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 8px rgba(255,196,0,.35); }
   #shotBtn:disabled { opacity: .45; cursor: default; box-shadow: none; }
   .act-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-  #redBtn { grid-column: 1 / -1; }
+  /* 빨간공·노란공 빼기/넣기 버튼 두 개가 나란히 */
   .act-btn {
     flex: 1; min-height: 39px; border-radius: 11px; padding: 4px 2px;
     border: 1px solid #33445c; background: #1d2a3f; color: #eef3f8;
@@ -174,6 +174,16 @@
   #labDesc { color:#9fb4cc; flex:1; min-width:0; }
   #labNums { font-weight:800; color:#ffd94d; white-space:nowrap; font-variant-numeric:tabular-nums; }
   @media (max-width:900px){ .lab-tabs{grid-template-columns:repeat(5,1fr);} .lab-info{flex-wrap:wrap;} #labDesc{flex-basis:100%; order:3;} }
+  .preset-row{display:flex;align-items:center;gap:6px;margin-top:5px;}
+  .preset-row .box-title{margin:0;white-space:nowrap;color:#9fb4cc;}
+  .preset-btns{flex:1;display:grid;grid-template-columns:repeat(10,1fr);gap:4px;min-width:0;}
+  .preset-btns .pill{min-height:28px;font-size:13px;}
+  .rec-row{display:flex;align-items:flex-start;gap:8px;margin-top:6px;}
+  #recBtn{flex:none;min-height:32px;padding:4px 12px;border-radius:10px;border:1px solid #7fd0ff;background:#17324d;color:#dff2ff;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;}
+  #recResult{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:#c9d6e4;max-height:122px;overflow-y:auto;}
+  .rec-item{text-align:left;border:1px solid #2b405e;background:#16202f;color:#eef3f8;border-radius:10px;padding:6px 10px;font-size:13.5px;cursor:pointer;font-family:inherit;line-height:1.4;}
+  .rec-item b{color:#ffd94d;}
+  .rec-item:active{background:#22344d;}
   @media (max-height:540px){ .lab-tabs .pill{min-height:25px;font-size:11px;} .lab-info{font-size:12px;margin-top:2px;} .lab-panel{padding:4px 8px;} }
   @media (max-width: 720px) {
     body { padding: 6px 6px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
@@ -244,8 +254,8 @@
     .act-btn { min-height: 34px; }
   }
 
-  /* 세로 고정 기본: 당구대를 돌려 긴 쪽이 세로로 오게 크게 보여 주고,
-     조작 패널은 당구대 아래에 두어 아래로 스크롤해 쓴다 */
+  /* 자동 회전: 세로 화면에서는 당구대를 돌려 긴 쪽이 세로로 오게 크게 보여 주고,
+     가로 화면에서는 기존처럼 한 화면에 맞춘다 */
   @media (orientation: portrait) {
     body { height: auto; min-height: 100dvh; overflow-y: auto; overflow-x: hidden; }
     .wrap { height: auto; max-width: none; }
@@ -263,7 +273,7 @@
   <div class="table-box"><canvas id="table" aria-label="당구대"></canvas></div>
 
   <div class="status-row">
-    <div id="status" class="hint">공을 끌어 배치하고, 큐대를 끌어 조준하세요 · 빨간공은 밖으로 끌어 빼낼 수 있어요</div>
+    <div id="status" class="hint">공을 끌어 배치하면 맞는 시스템을 추천합니다 · 빨간공·노란공은 밖으로 끌어 빼낼 수 있어요</div>
   </div>
 
   <!-- 수구 샷 묶음: 안내 멘트 바로 아래에서 조절하고 바로 친다 -->
@@ -344,6 +354,7 @@
         <button class="act-btn" id="clearBtn">흔적 지우기</button>
         <button class="act-btn" id="undoBtn">되돌리기</button>
         <button class="act-btn" id="redBtn">빨간공 빼기</button>
+        <button class="act-btn" id="yellowBtn">노란공 빼기</button>
       </div>
     </section>
   </div>
@@ -375,6 +386,14 @@
       <p class="box-title">시스템 실험실</p>
       <div class="lab-tabs" id="labTabs"></div>
       <button id="labSetupBtn">자동 배치</button>
+    </div>
+    <div class="preset-row">
+      <p class="box-title">공 배치 상황</p>
+      <div class="preset-btns" id="presetBtns"></div>
+    </div>
+    <div class="rec-row">
+      <button id="recBtn">배치 분석 · 시스템 추천</button>
+      <div id="recResult">공을 놓으면 이 배치에 맞는 시스템을 찾아 드립니다.</div>
     </div>
     <div class="lab-info">
       <span id="labFormula">시스템을 고르면 자동 배치됩니다</span>
@@ -438,6 +457,13 @@ var statusEl = document.getElementById("status");
 /* ================= 상태 ================= */
 var cue = { x: 300, y: 330, vx: 0, vy: 0, wx: 0, wy: 0, side: 0, mark: 0 };
 var red = { x: 680, y: 205, vx: 0, vy: 0, wx: 0, wy: 0, side: 0, mark: 0, present: true };
+var yellow = { x: 800, y: 365, vx: 0, vy: 0, wx: 0, wy: 0, side: 0, mark: 0, present: true };
+function objectBalls() {
+  var list = [];
+  if (red.present) list.push({ ball: red, name: "빨간공", kind: "red" });
+  if (yellow.present) list.push({ ball: yellow, name: "노란공", kind: "yellow" });
+  return list;
+}
 var aim = Math.atan2(red.y - 14 - cue.y, red.x - cue.x); // 처음엔 3/4 두께쯤
 var tipSide = 0;      // -3..3
 var tipVert = 0;      // -2..2 (양수 밀기, 음수 끌어치기)
@@ -533,6 +559,15 @@ var SYSTEMS = [
 ];
 
 
+/* 시스템별 공 배치 상황 10가지씩 (모두 110가지).
+   배열 순서: 수구x,y, 빨간공x,y(-1이면 없음), 겨냥x,y, 도착x,y, 출발·겨냥·도착 숫자,
+   좌우당점, 상하당점, 세기, 두께(-1이면 없음), 두께쪽, 도착쿠션, 도착눈금, 계산식.
+   거울 배치·거리·세기 변화를 섞었고, 기본 천·공 상태에서 시뮬레이션으로
+   도착 오차를 확인해 큰 오차는 배치를 조정했다. */
+var PRESETS = {"fivehalf":[[90,80,-1,-1,625,500,750,0,50,30,20,-3,0,5,-1,0,"T",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[910,80,-1,-1,375,500,250,0,50,30,20,3,0,5,-1,0,"T",["x",0,1000,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[90,420,-1,-1,625,0,750,500,50,30,20,3,0,5,-1,0,"B",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[910,420,-1,-1,375,0,250,500,50,30,20,-3,0,5,-1,0,"B",["x",0,1000,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[22,22,-1,-1,625,500,750,0,50,30,20,-3,0,5,-1,0,"T",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[239.8,197.6,-1,-1,625,500,750,0,50,30,20,-3,0,5,-1,0,"T",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[978,22,-1,-1,375,500,250,0,50,30,20,3,0,6,-1,0,"T",["x",0,1000,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[207.7,327.6,-1,-1,625,0,750,500,50,30,20,3,0,4,-1,0,"B",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[722.8,227,-1,-1,375,500,250,0,50,30,20,3,0,6,-1,0,"T",["x",0,1000,0,80],"수구수 50 − 도착 20 = 겨냥 30"],[22,478,-1,-1,625,0,750,500,50,30,20,3,0,4,-1,0,"B",["x",1000,0,0,80],"수구수 50 − 도착 20 = 겨냥 30"]],"plus":[[169,430,-1,-1,0,235,625,500,0,50,50,2,1,5,-1,0,"B",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"],[831,430,-1,-1,1000,235,375,500,0,50,50,-2,1,5,-1,0,"B",["x",1000,0,0,80],"출발 0 + 겨냥 50 = 도착 50"],[169,70,-1,-1,0,265,625,0,0,50,50,-2,1,5,-1,0,"T",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"],[831,70,-1,-1,1000,265,375,0,0,50,50,2,1,5,-1,0,"T",["x",1000,0,0,80],"출발 0 + 겨냥 50 = 도착 50"],[211.3,478,-1,-1,0,235,625,500,0,50,50,2,1,5,-1,0,"B",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"],[121.7,375.4,-1,-1,0,235,625,500,0,50,50,2,1,5,-1,0,"B",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"],[780.3,478,-1,-1,1000,235,375,500,0,50,50,-2,1,6,-1,0,"B",["x",1000,0,0,80],"출발 0 + 겨냥 50 = 도착 50"],[131.8,112.9,-1,-1,0,265,625,0,0,50,50,-2,1,4,-1,0,"T",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"],[890.2,361.8,-1,-1,1000,235,375,500,0,50,50,-2,1,6,-1,0,"B",["x",1000,0,0,80],"출발 0 + 겨냥 50 = 도착 50"],[245.1,22,-1,-1,0,265,625,0,0,50,50,-2,1,4,-1,0,"T",["x",0,1000,0,80],"출발 0 + 겨냥 50 = 도착 50"]],"plus2":[[127,443,-1,-1,0,284,625,500,10,3,5,2,1,5,-1,0,"B",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[873,443,-1,-1,1000,284,375,500,10,3,5,-2,1,5,-1,0,"B",["x",1000,0,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[127,57,-1,-1,0,216,625,0,10,3,5,-2,1,5,-1,0,"T",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[873,57,-1,-1,1000,216,375,0,10,3,5,2,1,5,-1,0,"T",["x",1000,0,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[158.8,478,-1,-1,0,284,625,500,10,3,5,2,1,5,-1,0,"B",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[91.4,398.5,-1,-1,0,284,625,500,10,3,5,2,1,5,-1,0,"B",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[834.9,478,-1,-1,1000,284,375,500,10,3,5,-2,1,6,-1,0,"B",["x",1000,0,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[99.1,92,-1,-1,0,216,625,0,10,3,5,-2,1,4,-1,0,"T",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[917.5,387.4,-1,-1,1000,284,375,500,10,3,5,-2,1,6,-1,0,"B",["x",1000,0,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"],[184.2,22,-1,-1,0,216,625,0,10,3,5,-2,1,4,-1,0,"T",["x",0,1000,0,8],"겨냥 3칸 + 2 = 도착 5칸 (근사)"]],"half":[[233,295,-1,-1,472,500,1000,0,84,42,0,0,1,4,-1,0,"T",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[767,295,-1,-1,528,500,0,0,84,42,0,0,1,4,-1,0,"T",["x",0,1000,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[233,205,-1,-1,472,0,1000,500,84,42,0,0,1,4,-1,0,"B",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[767,205,-1,-1,528,0,0,500,84,42,0,0,1,4,-1,0,"B",["x",0,1000,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[173.3,243.8,-1,-1,472,500,1000,0,84,42,0,0,1,4,-1,0,"T",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[299.9,352.4,-1,-1,472,500,1000,0,84,42,0,0,1,4,-1,0,"T",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[838.7,233.5,-1,-1,528,500,0,0,84,42,0,0,1,5,-1,0,"T",["x",0,1000,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[285.6,159.9,-1,-1,472,0,1000,500,84,42,0,0,1,3,-1,0,"B",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[683.4,366.8,-1,-1,528,500,0,0,84,42,0,0,1,5,-1,0,"T",["x",0,1000,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"],[125.5,297.3,-1,-1,472,0,1000,500,84,42,0,0,1,3,-1,0,"B",["x",1000,0,0,80],"출발 84 ÷ 2 = 겨냥 42 (근사)"]],"ball":[[230.4,378.8,487.2,267.2,487.2,267.2,750,500,2,"4/8",20,2,0,6,0.5,1,"B",["x",1000,0,0,80],"두께 4/8 · 도착 20 (근사)"],[769.6,378.8,512.8,267.2,512.8,267.2,250,500,2,"4/8",20,-2,0,6,0.5,-1,"B",["x",0,1000,0,80],"두께 4/8 · 도착 20 (근사)"],[230.4,121.2,487.2,232.8,487.2,232.8,750,0,2,"4/8",20,-2,0,6,0.5,-1,"T",["x",1000,0,0,80],"두께 4/8 · 도착 20 (근사)"],[769.6,121.2,512.8,232.8,512.8,232.8,250,0,2,"4/8",20,2,0,6,0.5,1,"T",["x",0,1000,0,80],"두께 4/8 · 도착 20 (근사)"],[120.4,348.8,377.2,237.2,377.2,237.2,412.5,0,2,"4/8",47,2,0,10,0.5,1,"T",["x",1000,0,0,80],"두께 4/8 · 도착 47 (근사)"],[340.4,408.8,597.2,297.2,597.2,297.2,793.8,500,2,"4/8",16.5,2,0,6,0.5,1,"B",["x",1000,0,0,80],"두께 4/8 · 도착 16.5 (근사)"],[849.6,418.8,592.8,307.2,592.8,307.2,481.3,0,2,"4/8",38.5,-2,0,9,0.5,-1,"T",["x",0,1000,0,80],"두께 4/8 · 도착 38.5 (근사)"],[270.4,141.2,527.2,252.8,527.2,252.8,331.3,0,2,"4/8",53.5,-2,0,6,0.5,-1,"T",["x",1000,0,0,80],"두께 4/8 · 도착 53.5 (근사)"],[235.2,389.8,490.1,273.8,490.1,273.8,687.5,500,2,"4/8",25,2,0,6,0.5,1,"B",["x",1000,0,0,80],"두께 4/8 · 도착 25 (근사)"],[779.6,144.1,518.8,246.6,518.8,246.6,206.3,500,2,"4/8",16.5,2,0,9,0.5,1,"B",["x",0,1000,0,80],"두께 4/8 · 도착 16.5 (근사)"]],"reverse":[[231,155,-1,-1,522,500,1000,375,50,40,10,3,0,5,-1,0,"R",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[769,155,-1,-1,478,500,0,375,50,40,10,-3,0,5,-1,0,"L",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[231,345,-1,-1,522,0,1000,125,50,40,10,-3,0,5,-1,0,"R",["y",0,500,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[769,345,-1,-1,478,0,0,125,50,40,10,3,0,5,-1,0,"L",["y",0,500,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[158.3,68.8,-1,-1,522,500,1000,375,50,40,10,3,0,5,-1,0,"R",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[312.5,251.6,-1,-1,522,500,1000,375,50,40,10,3,0,5,-1,0,"R",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[856.3,51.5,-1,-1,478,500,0,375,50,40,10,-3,0,6,-1,0,"L",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[295,269.1,-1,-1,522,0,1000,125,50,40,10,-3,0,4,-1,0,"R",["y",0,500,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[667.2,275.8,-1,-1,478,500,0,375,50,40,10,-3,0,6,-1,0,"L",["y",500,0,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"],[100,478,-1,-1,522,0,1000,125,50,40,10,-3,0,4,-1,0,"R",["y",0,500,0,40],"겨냥 = 수구 50 − 도착 10 + 보정 (근사)"]],"double":[[228,325,-1,-1,498,0,1000,250,10,10,20,-1,-1,6,-1,0,"R",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[772,325,-1,-1,502,0,0,250,10,10,20,1,-1,6,-1,0,"L",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[228,175,-1,-1,498,500,1000,250,10,10,20,1,-1,6,-1,0,"R",["y",0,500,0,40],"장장단, 도착 20을 노립니다 (근사)"],[772,175,-1,-1,502,500,0,250,10,10,20,-1,-1,6,-1,0,"L",["y",0,500,0,40],"장장단, 도착 20을 노립니다 (근사)"],[160.5,406.3,-1,-1,498,0,1000,250,10,10,20,-1,-1,6,-1,0,"R",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[303.6,234,-1,-1,498,0,1000,250,10,10,20,-1,-1,6,-1,0,"R",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[853,422.5,-1,-1,502,0,0,250,10,10,20,1,-1,7,-1,0,"L",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[287.4,246.5,-1,-1,498,500,1000,250,10,10,20,1,-1,5,-1,0,"R",["y",0,500,0,40],"장장단, 도착 20을 노립니다 (근사)"],[677.5,211.3,-1,-1,502,0,0,250,10,10,20,1,-1,7,-1,0,"L",["y",500,0,0,40],"장장단, 도착 20을 노립니다 (근사)"],[106.5,28.8,-1,-1,498,500,1000,250,10,10,20,1,-1,5,-1,0,"R",["y",0,500,0,40],"장장단, 도착 20을 노립니다 (근사)"]],"sunrise":[[248,349,535,355,535,355,750,0,0,"2/8",2,3,1,8,0.25,1,"T",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"],[752,349,465,355,465,355,250,0,0,"2/8",2,-3,1,8,0.25,-1,"T",["x",0,1000,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"],[248,151,535,145,535,145,750,500,0,"2/8",2,-3,1,8,0.25,-1,"B",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"],[752,151,465,145,465,145,250,500,0,"2/8",2,3,1,8,0.25,1,"B",["x",0,1000,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"],[138,319,425,325,425,325,750,0,0,"2/8",2,3,1,8,0.25,1,"T",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"],[358,379,645,385,645,385,625,0,0,"2/8",3,3,1,8,0.25,1,"T",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 3칸 (근사)"],[832,389,545,395,545,395,62.5,0,0,"2/8",0.5,-3,1,9,0.25,-1,"T",["x",0,1000,0,8],"얇게 2/8 비껴치기 · 도착 0.5칸 (근사)"],[288,171,575,165,575,165,562.5,500,0,"2/8",3.5,-3,1,8,0.25,-1,"B",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 3.5칸 (근사)"],[247.7,361,534.8,362.2,534.8,362.2,625,0,0,"2/8",3,3,1,6,0.25,1,"T",["x",1000,0,0,8],"얇게 2/8 비껴치기 · 도착 3칸 (근사)"],[751.5,176,464.7,160,464.7,160,250,500,0,"2/8",2,3,1,8,0.25,1,"B",["x",0,1000,0,8],"얇게 2/8 비껴치기 · 도착 2칸 (근사)"]],"sym30":[[621,408,-1,-1,375,0,625,0,50,30,50,-3,1,5,-1,0,"T",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[379,408,-1,-1,625,0,375,0,50,30,50,3,1,5,-1,0,"T",["x",1000,0,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[621,92,-1,-1,375,500,625,500,50,30,50,3,1,5,-1,0,"B",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[379,92,-1,-1,625,500,375,500,50,30,50,-3,1,5,-1,0,"B",["x",1000,0,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[682.5,478,-1,-1,375,0,625,0,50,30,50,-3,1,5,-1,0,"T",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[552.1,293.8,-1,-1,375,0,625,0,50,30,50,-3,1,5,-1,0,"T",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[305.2,478,-1,-1,625,0,375,0,50,30,50,3,1,6,-1,0,"T",["x",1000,0,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[566.9,181.8,-1,-1,375,500,625,500,50,30,50,3,1,4,-1,0,"B",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[465.1,265.2,-1,-1,625,0,375,0,50,30,50,3,1,6,-1,0,"T",["x",1000,0,0,80],"겨냥은 늘 30, 도착 50 (근사)"],[731.7,22,-1,-1,375,500,625,500,50,30,50,3,1,4,-1,0,"B",["x",0,1000,0,80],"겨냥은 늘 30, 도착 50 (근사)"]],"rodriguez":[[591,340,686,101,686,101,0,375,2,"4/8",1,0,-1,7,0.5,-1,"L",["y",500,0,0,4],"두께 4/8 · 2쿠션 1 (근사)"],[409,340,314,101,314,101,1000,375,2,"4/8",1,0,-1,7,0.5,1,"R",["y",500,0,0,4],"두께 4/8 · 2쿠션 1 (근사)"],[591,160,686,399,686,399,0,125,2,"4/8",1,0,-1,7,0.5,1,"L",["y",0,500,0,4],"두께 4/8 · 2쿠션 1 (근사)"],[409,160,314,399,314,399,1000,125,2,"4/8",1,0,-1,7,0.5,-1,"R",["y",0,500,0,4],"두께 4/8 · 2쿠션 1 (근사)"],[481,310,576,71,576,71,0,250,2,"4/8",2,0,-1,8,0.5,-1,"L",["y",500,0,0,4],"두께 4/8 · 2쿠션 2 (근사)"],[701,370,796,131,796,131,0,312.5,2,"4/8",1.5,0,-1,7,0.5,-1,"L",["y",500,0,0,4],"두께 4/8 · 2쿠션 1.5 (근사)"],[489,380,394,141,394,141,1000,250,2,"4/8",2,0,-1,8,0.5,1,"R",["y",500,0,0,4],"두께 4/8 · 2쿠션 2 (근사)"],[631,180,726,419,726,419,0,125,2,"4/8",1,0,-1,7,0.5,1,"L",["y",0,500,0,4],"두께 4/8 · 2쿠션 1 (근사)"],[602.2,344.4,692.7,103.7,692.7,103.7,0,250,2,"4/8",2,0,-1,6,0.5,-1,"L",["y",500,0,0,4],"두께 4/8 · 2쿠션 2 (근사)"],[432.2,169.2,327.9,404.5,327.9,404.5,1000,187.5,2,"4/8",1.5,0,-1,8,0.5,-1,"R",["y",0,500,0,4],"두께 4/8 · 2쿠션 1.5 (근사)"]],"jejari":[[430.6,364.1,-1,-1,557.3,500,431,364,"출발 자리","아래 장쿠션","출발 자리",-2,0,5,-1,0,"T",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[569.4,364.1,-1,-1,442.7,500,569,364,"출발 자리","아래 장쿠션","출발 자리",2,0,5,-1,0,"T",["x",0,1000,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[430.6,135.9,-1,-1,557.3,0,431,136,"출발 자리","아래 장쿠션","출발 자리",2,0,5,-1,0,"B",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[569.4,135.9,-1,-1,442.7,0,569,136,"출발 자리","아래 장쿠션","출발 자리",-2,0,5,-1,0,"B",["x",0,1000,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[398.9,330.1,-1,-1,557.3,500,398.9,330.1,"출발 자리","아래 장쿠션","출발 자리",-2,0,5,-1,0,"T",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[466.1,402.2,-1,-1,557.3,500,466.1,402.2,"출발 자리","아래 장쿠션","출발 자리",-2,0,5,-1,0,"T",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[607.4,323.3,-1,-1,442.7,500,607.4,323.3,"출발 자리","아래 장쿠션","출발 자리",2,0,6,-1,0,"T",["x",0,1000,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[458.5,106,-1,-1,557.3,0,458.5,106,"출발 자리","아래 장쿠션","출발 자리",2,0,4,-1,0,"B",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[490.6,334.1,-1,-1,645.3,500,490.6,334.1,"출발 자리","아래 장쿠션","출발 자리",-2,0,6,-1,0,"T",["x",1000,0,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"],[499.4,160.9,-1,-1,349.4,0,499.4,160.9,"출발 자리","아래 장쿠션","출발 자리",-2,0,5,-1,0,"B",["x",0,1000,0,80],"쿠션을 돌아 출발 자리로 (근사 실험)"]]};
+SYSTEMS.forEach(function (sys) { sys.presets = PRESETS[sys.id]; });
+var currentPresetIndex = 0;
+
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
 function speed(b) { return Math.sqrt(b.vx * b.vx + b.vy * b.vy); }
@@ -595,8 +630,10 @@ function launchState() {
   return {
     cue: { x: cue.x, y: cue.y, vx: dx * v0, vy: dy * v0, wx: dx * v0 * follow, wy: dy * v0 * follow, side: tipSide / 3 },
     red: { x: red.x, y: red.y, vx: 0, vy: 0, wx: 0, wy: 0, side: 0 },
-    redPresent: red.present,
-    hit: false, cueCushions: 0, redCushions: 0, ghost: null
+    yellow: { x: yellow.x, y: yellow.y, vx: 0, vy: 0, wx: 0, wy: 0, side: 0 },
+    redPresent: red.present, yellowPresent: yellow.present,
+    hit: false, hitRed: false, hitYellow: false, hitOrder: [],
+    cushionsBeforeSecond: null, cueCushions: 0, redCushions: 0, yellowCushions: 0, ghost: null
   };
 }
 function stepBall(b, dt, st, isCue, events) {
@@ -648,7 +685,7 @@ function stepBall(b, dt, st, isCue, events) {
     b.wx = nx * (-wn * 0.62) + tx * (wt * 0.58);
     b.wy = ny * (-wn * 0.62) + ty * (wt * 0.58);
     b.side *= P.spinKeep;
-    if (isCue) st.cueCushions++; else st.redCushions++;
+    if (isCue) st.cueCushions++; else if (isCue === "yellow") st.yellowCushions++; else st.redCushions++;
     events.push({ type: "cushion", isCue: isCue, x: b.x, y: b.y, impact: impact, wall: hitWall });
   }
 }
@@ -656,37 +693,63 @@ function stepPhysics(st, dt) {
   var events = [];
   stepBall(st.cue, dt, st, true, events);
   if (st.redPresent) stepBall(st.red, dt, st, false, events);
-  if (st.redPresent) {
-    var a = st.cue, b = st.red;
-    var dx = b.x - a.x, dy = b.y - a.y;
-    var d2 = dx * dx + dy * dy, minD = R * 2;
-    if (d2 < minD * minD && d2 > 0.0001) {
-      var d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-      var rvx = a.vx - b.vx, rvy = a.vy - b.vy;
-      var rel = rvx * nx + rvy * ny;
-      if (rel > 0) {
-        if (!st.hit) { st.hit = true; st.ghost = { x: a.x, y: a.y }; }
-        var j = rel * (1 + BALL_E) / 2;
-        a.vx -= j * nx; a.vy -= j * ny;
-        b.vx += j * nx; b.vy += j * ny;
-        // 옆회전의 살짝 끌고 가는 효과(스로우)
-        var tx = -ny, ty = nx;
-        b.vx += tx * a.side * 0.035 * phys().throwMul * rel;
-        b.vy += ty * a.side * 0.035 * phys().throwMul * rel;
-        a.side *= 0.85;
-        events.push({ type: "ball", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, impact: rel });
+  if (st.yellowPresent) stepBall(st.yellow, dt, st, "yellow", events);
+  var balls = [{ b: st.cue, kind: "cue" }];
+  if (st.redPresent) balls.push({ b: st.red, kind: "red" });
+  if (st.yellowPresent) balls.push({ b: st.yellow, kind: "yellow" });
+  for (var i = 0; i < balls.length; i++) {
+    for (var j = i + 1; j < balls.length; j++) {
+      var A = balls[i], B = balls[j], a = A.b, b = B.b;
+      var dx = b.x - a.x, dy = b.y - a.y;
+      var d2 = dx * dx + dy * dy, minD = R * 2;
+      if (d2 < minD * minD && d2 > 0.0001) {
+        var d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+        var rvx = a.vx - b.vx, rvy = a.vy - b.vy;
+        var rel = rvx * nx + rvy * ny;
+        if (rel > 0) {
+          var cueInvolved = A.kind === "cue" || B.kind === "cue";
+          if (cueInvolved) {
+            var other = A.kind === "cue" ? B : A;
+            if (!st.hit) { st.hit = true; st.ghost = { x: st.cue.x, y: st.cue.y }; }
+            var already = other.kind === "red" ? st.hitRed : st.hitYellow;
+            if (!already) {
+              if (other.kind === "red") st.hitRed = true; else st.hitYellow = true;
+              st.hitOrder.push(other.kind);
+              if (st.hitOrder.length === 2) st.cushionsBeforeSecond = st.cueCushions;
+            }
+          }
+          var jj = rel * (1 + BALL_E) / 2;
+          a.vx -= jj * nx; a.vy -= jj * ny;
+          b.vx += jj * nx; b.vy += jj * ny;
+          if (cueInvolved) {
+            // 옆회전의 살짝 끌고 가는 효과(스로우)
+            var tx = -ny, ty = nx;
+            var obj = A.kind === "cue" ? b : a;
+            var sgn = A.kind === "cue" ? 1 : -1;
+            obj.vx += sgn * tx * st.cue.side * 0.035 * phys().throwMul * rel;
+            obj.vy += sgn * ty * st.cue.side * 0.035 * phys().throwMul * rel;
+            st.cue.side *= 0.85;
+          }
+          events.push({ type: "ball", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, impact: rel,
+                        kinds: [A.kind, B.kind] });
+        }
+        var push = (minD - d) / 2;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+        a.x = clamp(a.x, R, W - R); a.y = clamp(a.y, R, H - R);
+        b.x = clamp(b.x, R, W - R); b.y = clamp(b.y, R, H - R);
       }
-      var push = (minD - d) / 2;
-      a.x -= nx * push; a.y -= ny * push;
-      b.x += nx * push; b.y += ny * push;
-      a.x = clamp(a.x, R, W - R); a.y = clamp(a.y, R, H - R);
-      b.x = clamp(b.x, R, W - R); b.y = clamp(b.y, R, H - R);
     }
   }
   return events;
 }
 function bothStopped(st) {
-  return speed(st.cue) < 9 && (!st.redPresent || speed(st.red) < 9);
+  return speed(st.cue) < 9 && (!st.redPresent || speed(st.red) < 9) &&
+         (!st.yellowPresent || speed(st.yellow) < 9);
+}
+function isScore(st) {
+  // 3쿠션 득점: 두 목적구를 모두 맞히고, 두 번째 목적구 전에 쿠션 3회 이상
+  return st.hitRed && st.hitYellow && st.cushionsBeforeSecond !== null && st.cushionsBeforeSecond >= 3;
 }
 
 /* ================= 예상 길 ================= */
@@ -695,26 +758,32 @@ function computePrediction() {
   var cueHits = [];
   var returnDist = null; // 3쿠션 뒤 출발 자리에 가장 가까이 온 거리
   var cuePts = [{ x: st.cue.x, y: st.cue.y }];
-  var redPts = [];
-  var redStarted = false;
+  var redPts = [], yellowPts = [];
+  var redStarted = false, yellowStarted = false;
   var dt = 1 / 240, t = 0, sinceMark = 0;
   while (t < 14 && st.cueCushions <= 7) {
     var ev = stepPhysics(st, dt);
     t += dt; sinceMark += dt;
     var marked = false;
     for (var i = 0; i < ev.length; i++) {
-      if (ev[i].type === "cushion" && ev[i].isCue) { cuePts.push({ x: st.cue.x, y: st.cue.y }); cueHits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); marked = true; }
-      if (ev[i].type === "ball") { cuePts.push({ x: st.cue.x, y: st.cue.y }); marked = true; }
-      if (ev[i].type === "cushion" && !ev[i].isCue && redStarted) redPts.push({ x: st.red.x, y: st.red.y });
+      if (ev[i].type === "cushion" && ev[i].isCue === true) { cuePts.push({ x: st.cue.x, y: st.cue.y }); cueHits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); marked = true; }
+      if (ev[i].type === "ball" && ev[i].kinds.indexOf("cue") >= 0) { cuePts.push({ x: st.cue.x, y: st.cue.y }); marked = true; }
+      if (ev[i].type === "cushion" && ev[i].isCue === false && redStarted) redPts.push({ x: st.red.x, y: st.red.y });
+      if (ev[i].type === "cushion" && ev[i].isCue === "yellow" && yellowStarted) yellowPts.push({ x: st.yellow.x, y: st.yellow.y });
     }
     if (st.redPresent && !redStarted && speed(st.red) > 1) {
       redStarted = true;
       redPts.push({ x: red.x, y: red.y });
     }
+    if (st.yellowPresent && !yellowStarted && speed(st.yellow) > 1) {
+      yellowStarted = true;
+      yellowPts.push({ x: yellow.x, y: yellow.y });
+    }
     if (sinceMark > 0.09) {
       sinceMark = 0;
       if (!marked) cuePts.push({ x: st.cue.x, y: st.cue.y });
       if (redStarted) redPts.push({ x: st.red.x, y: st.red.y });
+      if (yellowStarted) yellowPts.push({ x: st.yellow.x, y: st.yellow.y });
     }
     if (st.cueCushions >= 3) {
       var rd = dist(st.cue.x, st.cue.y, cue.x, cue.y);
@@ -724,23 +793,29 @@ function computePrediction() {
   }
   cuePts.push({ x: st.cue.x, y: st.cue.y });
   if (redStarted) redPts.push({ x: st.red.x, y: st.red.y });
+  if (yellowStarted) yellowPts.push({ x: st.yellow.x, y: st.yellow.y });
 
-  // 두께 계산 (조준선과 빨간공 중심 거리)
-  var thickness = null;
-  if (red.present) {
-    var dx = Math.cos(aim), dy = Math.sin(aim);
-    var rx = red.x - cue.x, ry = red.y - cue.y;
+  // 두께 계산: 조준선에서 가장 먼저 만나는 목적구 기준
+  var thickness = null, thickTarget = null;
+  var dx = Math.cos(aim), dy = Math.sin(aim);
+  objectBalls().forEach(function (o) {
+    var rx = o.ball.x - cue.x, ry = o.ball.y - cue.y;
     var along = rx * dx + ry * dy;
-    if (along > 0) {
-      var cross = dx * ry - dy * rx;   // 양수면 조준선이 1적구 중심 왼쪽을 지난다
-      var perp = Math.abs(cross);
-      if (perp < R * 2) thickness = clamp((R * 2 - perp) / (R * 2), 0, 1);
-      if (perp < R * 4 && cross !== 0) thickSide = cross > 0 ? -1 : 1;
+    if (along <= 0) return;
+    var cross = dx * ry - dy * rx;
+    var perp = Math.abs(cross);
+    if (perp < R * 2 && (thickTarget === null || along < thickTarget.along)) {
+      thickness = clamp((R * 2 - perp) / (R * 2), 0, 1);
+      thickTarget = { ball: o.ball, name: o.name, kind: o.kind, along: along };
+      if (cross !== 0) thickSide = cross > 0 ? -1 : 1;
     }
-  }
+  });
   prediction = {
-    cuePts: cuePts, redPts: redPts, hit: st.hit, ghost: st.ghost,
-    cueCushions: st.cueCushions, thickness: thickness, cueHits: cueHits, returnDist: returnDist
+    cuePts: cuePts, redPts: redPts, yellowPts: yellowPts, hit: st.hit, ghost: st.ghost,
+    hitRed: st.hitRed, hitYellow: st.hitYellow, score: isScore(st),
+    cushionsBeforeSecond: st.cushionsBeforeSecond,
+    cueCushions: st.cueCushions, thickness: thickness, thickTarget: thickTarget,
+    cueHits: cueHits, returnDist: returnDist
   };
   updateStatus();
   updateLabUI();
@@ -771,10 +846,19 @@ function updateLabUI() {
     tabs.children[i].classList.toggle("on", currentSystem && SYSTEMS[i].id === currentSystem.id);
   var f = document.getElementById("labFormula"), d = document.getElementById("labDesc"), n = document.getElementById("labNums");
   if (!currentSystem) { n.textContent = ""; return; }
-  f.textContent = currentSystem.name + " · " + currentSystem.formula;
+  f.textContent = currentSystem.name + (currentSystem.recommend ? " 추천" : " 상황 " + (currentPresetIndex + 1)) + " · " + currentSystem.formula;
   d.textContent = currentSystem.desc + " 권장 당점 " +
     (currentSystem.tipSide === 0 ? "중심" : (currentSystem.tipSide < 0 ? "좌" : "우") + Math.abs(currentSystem.tipSide) + "팁") +
     " · 세기 " + currentSystem.power + " (바꿔 실험 가능)";
+  var pbtns = document.getElementById("presetBtns");
+  if (pbtns) for (var pi = 0; pi < pbtns.children.length; pi++)
+    pbtns.children[pi].classList.toggle("on", pi === currentPresetIndex && !currentSystem.recommend);
+  if (currentSystem.recommend) {
+    n.textContent = prediction && prediction.score ? "예상: 득점!" :
+      "예상: " + (prediction && prediction.hit ? "목적구 맞힘" : "목적구 빗나감") +
+      " · 쿠션 " + (prediction ? Math.min(prediction.cueCushions, 7) : 0) + "회";
+    return;
+  }
   var exp = prediction ? labArrival(currentSystem, prediction.cueHits, prediction.returnDist) : null;
   var txt = "출발 " + currentSystem.startN + " · 겨냥 " + currentSystem.aimN + " · 도착 " + currentSystem.arrN;
   if (currentSystem.returnHome) {
@@ -787,24 +871,177 @@ function updateLabUI() {
   }
   n.textContent = txt;
 }
-function applySystem(sys) {
+function baseSystem() {
+  if (!currentSystem) return null;
+  for (var i = 0; i < SYSTEMS.length; i++) if (SYSTEMS[i].id === currentSystem.id) return SYSTEMS[i];
+  return null;
+}
+function decodePreset(sys, idx) {
+  var a = sys.presets[idx];
+  var m = {};
+  for (var k in sys) m[k] = sys[k];
+  m.cue = [a[0], a[1]];
+  m.red = a[2] >= 0 ? [a[2], a[3]] : null;
+  m.aimPt = [a[4], a[5]]; m.arrPt = [a[6], a[7]];
+  m.startN = a[8]; m.aimN = a[9]; m.arrN = a[10];
+  m.tipSide = a[11]; m.tipVert = a[12]; m.power = a[13];
+  if (a[14] >= 0) { m.thick = a[14]; m.thickSide = a[15]; } else { delete m.thick; delete m.thickSide; }
+  m.arrWall = a[16];
+  m.map = { axis: a[17][0], a: a[17][1], b: a[17][2], na: a[17][3], nb: a[17][4] };
+  m.formula = a[18];
+  m.recommend = false;
+  return m;
+}
+function applySystem(sys, idx) {
   if (phase !== "aim") return;
-  currentSystem = sys; labActual = null;
-  cue.x = sys.cue[0]; cue.y = sys.cue[1];
-  if (sys.red) { red.present = true; red.x = sys.red[0]; red.y = sys.red[1]; }
+  var base = sys.presets ? sys : baseSystem();
+  if (!base) return;
+  idx = clamp(idx === undefined ? 0 : idx, 0, 9);
+  currentPresetIndex = idx;
+  var m = decodePreset(base, idx);
+  currentSystem = m; labActual = null;
+  cue.x = m.cue[0]; cue.y = m.cue[1];
+  if (m.red) { red.present = true; red.x = m.red[0]; red.y = m.red[1]; }
   else red.present = false;
-  tipSide = sys.tipSide; tipVert = sys.tipVert; power = sys.power;
+  yellow.present = false; // 노란공은 도착 길 뒤에 놓기 위해 잠시 빼고 예상 길부터 계산
+  tipSide = m.tipSide; tipVert = m.tipVert; power = m.power;
   document.getElementById("power").value = power;
   traces = []; resultText = null; hintShown = false;
-  if (sys.thick !== undefined) {
-    thickSide = sys.thickSide;
+  if (m.thick !== undefined) {
+    thickSide = m.thickSide;
     var dd = Math.max(dist(cue.x, cue.y, red.x, red.y), R * 2);
-    var alpha = Math.asin(clamp(R * 2 * (1 - sys.thick) / dd, 0, 0.999));
+    var alpha = Math.asin(clamp(R * 2 * (1 - m.thick) / dd, 0, 0.999));
     aim = Math.atan2(red.y - cue.y, red.x - cue.x) + thickSide * alpha;
   } else {
-    aim = Math.atan2(sys.aimPt[1] - cue.y, sys.aimPt[0] - cue.x);
+    aim = Math.atan2(m.aimPt[1] - cue.y, m.aimPt[0] - cue.x);
   }
+  computePrediction();
+  placeYellowAfterArrival(m);
   settingsChanged();
+  // 노란공·빨간공 배치가 도착 길을 방해하면 노란공을 길에서 먼 곳으로 옮긴다
+  var arrCheck = labArrival(m, prediction.cueHits, prediction.returnDist);
+  var disturbed = m.returnHome
+    ? (!arrCheck || arrCheck.error > 0.9)
+    : (!arrCheck || arrCheck.error === null || Math.abs(arrCheck.error) > 6);
+  if (disturbed && yellow.present) {
+    yellow.present = false;
+    computePrediction();
+    var bestSpot = null, bestScore = 1e18;
+    for (var gx = 60; gx <= 940; gx += 40) {
+      for (var gy = 60; gy <= 440; gy += 40) {
+        if (!clearOfEarlyPath(gx, gy, m)) continue;
+        if (dist(gx, gy, cue.x, cue.y) < R * 2 + 8) continue;
+        if (red.present && dist(gx, gy, red.x, red.y) < R * 2 + 8) continue;
+        var sc = dist(gx, gy, m.arrPt[0], m.arrPt[1]);
+        if (sc < bestScore) { bestScore = sc; bestSpot = { x: gx, y: gy }; }
+      }
+    }
+    if (bestSpot) placeBallAvoiding(yellow, bestSpot);
+    settingsChanged();
+    arrCheck = labArrival(m, prediction.cueHits, prediction.returnDist);
+    disturbed = m.returnHome
+      ? (!arrCheck || arrCheck.error > 0.9)
+      : (!arrCheck || arrCheck.error === null || Math.abs(arrCheck.error) > 6);
+    if (disturbed) { yellow.present = false; settingsChanged(); }
+  }
+}
+/* 노란공(2적구)을 도착 쿠션 뒤 수구 길 위에 놓아 득점까지 실험할 수 있게 한다 */
+function pointAfterArrival(m, distAfter) {
+  var pts = prediction.cuePts, hits = prediction.cueHits;
+  if (hits.length >= m.arrIndex) {
+    var h = hits[m.arrIndex - 1];
+    var hi = 0, hd = 1e18;
+    for (var i = 0; i < pts.length; i++) {
+      var d = dist(pts[i].x, pts[i].y, h.x, h.y);
+      if (d < hd) { hd = d; hi = i; }
+    }
+    var acc = 0;
+    for (var j = hi + 1; j < pts.length; j++) {
+      acc += dist(pts[j].x, pts[j].y, pts[j - 1].x, pts[j - 1].y);
+      if (acc >= distAfter) {
+        var seg = Math.max(1, dist(pts[j].x, pts[j].y, pts[j - 1].x, pts[j - 1].y));
+        return { x: pts[j].x, y: pts[j].y,
+                 dx: (pts[j].x - pts[j - 1].x) / seg, dy: (pts[j].y - pts[j - 1].y) / seg };
+      }
+    }
+    if (pts.length > hi + 1) return pts[pts.length - 1];
+  }
+  return { x: clamp(m.arrPt[0], 80, W - 80), y: clamp(m.arrPt[1], 80, H - 80) };
+}
+function placeBallAvoiding(ball, target) {
+  var x = clamp(target.x, R + 4, W - R - 4), y = clamp(target.y, R + 4, H - R - 4);
+  var others = [cue, red, yellow];
+  for (var k = 0; k < others.length; k++) {
+    var o = others[k];
+    if (o === ball || !o.present) continue;
+    if (dist(x, y, o.x, o.y) < R * 2 + 6) {
+      var a = Math.atan2(y - o.y, x - o.x) || 0.7;
+      x = clamp(o.x + Math.cos(a) * (R * 2 + 14), R + 4, W - R - 4);
+      y = clamp(o.y + Math.sin(a) * (R * 2 + 14), R + 4, H - R - 4);
+    }
+  }
+  ball.present = true; ball.x = x; ball.y = y;
+}
+function clearOfEarlyPath(x, y, m) {
+  // 도착 쿠션 전 수구 길과 겹치면 시스템 실험이 흐트러지므로 피한다
+  var pts = prediction.cuePts, hits = prediction.cueHits;
+  if (hits.length < m.arrIndex) return true;
+  var h = hits[m.arrIndex - 1], hi = 0, hd = 1e18;
+  for (var i = 0; i < pts.length; i++) {
+    var d = dist(pts[i].x, pts[i].y, h.x, h.y);
+    if (d < hd) { hd = d; hi = i; }
+  }
+  for (var j = 0; j < hi; j++) {
+    var ax = pts[j].x, ay = pts[j].y, bx = pts[j + 1].x, by = pts[j + 1].y;
+    var vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy || 1;
+    var tt = clamp(((x - ax) * vx + (y - ay) * vy) / len2, 0, 1);
+    if (dist(x, y, ax + vx * tt, ay + vy * tt) < 72) return false;
+  }
+  return true;
+}
+function placeYellowAfterArrival(m) {
+  // 노란공은 도착 쿠션 뒤 길 위에, 빨간공이 없던 배치면 그 뒤 길 위에 빨간공도 놓아
+  // 세 공으로 득점까지 실험할 수 있게 한다. 도착 전 길과 겹치는 자리는 피한다.
+  var yellowDists = m.returnHome ? [420, 520, 640] : [95, 150, 210, 280];
+  var placedYellow = false;
+  for (var i = 0; i < yellowDists.length && !placedYellow; i++) {
+    var yp = pointAfterArrival(m, yellowDists[i]);
+    if (yp.dx !== undefined) yp = { x: yp.x - yp.dy * 27, y: yp.y + yp.dx * 27 };
+    var cx = clamp(yp.x, R + 4, W - R - 4), cy = clamp(yp.y, R + 4, H - R - 4);
+    if (clearOfEarlyPath(cx, cy, m) && dist(cx, cy, cue.x, cue.y) > R * 2 + 6 &&
+        (!red.present || dist(cx, cy, red.x, red.y) > R * 2 + 6)) {
+      placeBallAvoiding(yellow, yp);
+      placedYellow = clearOfEarlyPath(yellow.x, yellow.y, m);
+      if (!placedYellow) yellow.present = false;
+    }
+  }
+  if (!yellow.present) {
+    // 길 위 자리가 없으면 도착 지점에서 가깝고 도착 전 길과 겹치지 않는 곳에 놓는다
+    var bestSpot = null, bestScore = 1e18;
+    for (var gx = 60; gx <= 940; gx += 40) {
+      for (var gy = 60; gy <= 440; gy += 40) {
+        if (!clearOfEarlyPath(gx, gy, m)) continue;
+        if (dist(gx, gy, cue.x, cue.y) < R * 2 + 8) continue;
+        if (red.present && dist(gx, gy, red.x, red.y) < R * 2 + 8) continue;
+        var sc = dist(gx, gy, m.arrPt[0], m.arrPt[1]);
+        if (sc < bestScore) { bestScore = sc; bestSpot = { x: gx, y: gy }; }
+      }
+    }
+    if (bestSpot) placeBallAvoiding(yellow, bestSpot);
+  }
+  if (!red.present) {
+    var redDists = m.returnHome ? [640, 760] : [300, 400, 500];
+    for (var j = 0; j < redDists.length; j++) {
+      var rp = pointAfterArrival(m, redDists[j]);
+      var rx = clamp(rp.x, R + 4, W - R - 4), ry = clamp(rp.y, R + 4, H - R - 4);
+      if (clearOfEarlyPath(rx, ry, m) && dist(rx, ry, cue.x, cue.y) > R * 2 + 6 &&
+          (!yellow.present || dist(rx, ry, yellow.x, yellow.y) > R * 2 + 6)) {
+        placeBallAvoiding(red, rp);
+        if (!clearOfEarlyPath(red.x, red.y, m)) { red.present = false; continue; }
+        break;
+      }
+    }
+  }
 }
 function thicknessLabel(t) {
   if (t === null) return null;
@@ -823,12 +1060,19 @@ function updateStatus() {
   if (hintShown) { statusEl.className = "hint"; return; }
   statusEl.className = "";
   if (resultText) { statusEl.textContent = resultText; return; }
-  if (!red.present) {
-    statusEl.textContent = "빨간공 없음 · 수구만으로 쿠션 길 연구 (예상 쿠션 " + Math.min(prediction.cueCushions, 7) + "회)";
+  var objs = objectBalls();
+  if (!objs.length) {
+    statusEl.textContent = "목적구 없음 · 수구만으로 쿠션 길 연구 (예상 쿠션 " + Math.min(prediction.cueCushions, 7) + "회)";
+  } else if (prediction.score) {
+    statusEl.textContent = "득점 예상! 두 목적구 + 쿠션 " + prediction.cushionsBeforeSecond + "회";
   } else if (prediction.hit) {
-    statusEl.textContent = "두께 " + thicknessLabel(prediction.thickness) + " · 1적구 맞힘 예상";
+    var hitNames = [];
+    if (prediction.hitRed) hitNames.push("빨간공");
+    if (prediction.hitYellow) hitNames.push("노란공");
+    statusEl.textContent = (prediction.thickness !== null ? "두께 " + thicknessLabel(prediction.thickness) + " · " : "") +
+      hitNames.join("·") + " 맞힘 예상 · 쿠션 " + Math.min(prediction.cueCushions, 7) + "회";
   } else {
-    statusEl.textContent = "1적구 빗나감 예상 · 쿠션 " + Math.min(prediction.cueCushions, 7) + "회";
+    statusEl.textContent = "목적구 빗나감 예상 · 쿠션 " + Math.min(prediction.cueCushions, 7) + "회";
   }
 }
 function settingsChanged() {
@@ -838,11 +1082,19 @@ function settingsChanged() {
 }
 /* 두께를 정하면 그 두께로 1적구를 맞히도록 조준 각도를 바꾼다 */
 function setThickness(t, side) {
-  if (!red.present || phase !== "aim") { thickAnimateNext = false; return; }
+  var objs = objectBalls();
+  if (!objs.length || phase !== "aim") { thickAnimateNext = false; return; }
+  var target = prediction && prediction.thickTarget ? prediction.thickTarget.ball : null;
+  if (!target || (target === red && !red.present) || (target === yellow && !yellow.present)) {
+    target = objs[0].ball;
+    objs.forEach(function (o) {
+      if (dist(cue.x, cue.y, o.ball.x, o.ball.y) < dist(cue.x, cue.y, target.x, target.y)) target = o.ball;
+    });
+  }
   thickSide = side < 0 ? -1 : 1;
-  var d = Math.max(dist(cue.x, cue.y, red.x, red.y), R * 2);
+  var d = Math.max(dist(cue.x, cue.y, target.x, target.y), R * 2);
   var alpha = Math.asin(clamp(R * 2 * (1 - clamp(t, 0, 1)) / d, 0, 0.999));
-  aim = Math.atan2(red.y - cue.y, red.x - cue.x) + thickSide * alpha;
+  aim = Math.atan2(target.y - cue.y, target.x - cue.x) + thickSide * alpha;
   hintShown = false;
   settingsChanged();
 }
@@ -860,8 +1112,8 @@ function setThickWhiteX(x) {
 function updateThickUI() {
   var box = document.getElementById("thickBox");
   if (!box) return;
-  box.style.display = red.present ? "" : "none";
-  if (!red.present) { thickAnimateNext = false; return; }
+  box.style.display = objectBalls().length ? "" : "none";
+  if (!objectBalls().length) { thickAnimateNext = false; return; }
   var t = prediction && prediction.thickness !== null ? prediction.thickness : null;
   var shown = t === null ? 0 : t;
   /* 흰공 중심은 빨간공 중심에서 (1-두께)×지름만큼 비켜난다.
@@ -1029,7 +1281,7 @@ function arrowHead(x, y, ang, size, color, alpha) {
 }
 function drawPrediction(now) {
   if (phase !== "aim" || !prediction) return;
-  if (drag && drag.type === "red" && !redInside()) { /* 밖으로 빼는 중엔 예상선 숨김 */ }
+  if (drag && (drag.type === "red" || drag.type === "yellow") && !ballInside(drag.type === "red" ? red : yellow)) { /* 밖으로 빼는 중엔 예상선 숨김 */ }
   else {
     // 1적구 예상 길 (연한 주황 점선)
     if (prediction.redPts.length > 1) {
@@ -1049,6 +1301,11 @@ function drawPrediction(now) {
         }
         acc += segLen;
       }
+    }
+    // 노란공 예상 길 (연한 초록 점선)
+    if (prediction.yellowPts && prediction.yellowPts.length > 1) {
+      drawPath(prediction.yellowPts, "rgba(0,0,0,.30)", 6, [9, 8], 1, false);
+      drawPath(prediction.yellowPts, "#a7f3b8", 3.2, [9, 8], 0.95, false);
     }
     // 수구 예상 길 (흰색 화살표 점선, 흐르는 애니메이션)
     var pts = prediction.cuePts;
@@ -1082,7 +1339,7 @@ function drawPrediction(now) {
     }
   }
 }
-function drawBall(b, isRed, alpha) {
+function drawBall(b, kind, alpha) {
   var x = RAIL + b.x, y = RAIL + b.y;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -1090,13 +1347,14 @@ function drawBall(b, isRed, alpha) {
   ctx.fillStyle = "rgba(0,0,0,.35)";
   ctx.beginPath(); ctx.ellipse(x + 4, y + 6, R * 0.95, R * 0.82, 0, 0, 7); ctx.fill();
   var g = ctx.createRadialGradient(x - R * 0.38, y - R * 0.42, R * 0.15, x, y, R * 1.05);
-  if (isRed) { g.addColorStop(0, "#ff9a8a"); g.addColorStop(0.35, "#e83a26"); g.addColorStop(1, "#8f1408"); }
+  if (kind === "red") { g.addColorStop(0, "#ff9a8a"); g.addColorStop(0.35, "#e83a26"); g.addColorStop(1, "#8f1408"); }
+  else if (kind === "yellow") { g.addColorStop(0, "#fff3a6"); g.addColorStop(0.4, "#ffd21f"); g.addColorStop(1, "#c79a00"); }
   else { g.addColorStop(0, "#ffffff"); g.addColorStop(0.55, "#f4f1e6"); g.addColorStop(1, "#b9b2a0"); }
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
   // 구름 표시 점 (회전이 보이게)
   var mx = x + Math.cos(b.mark) * R * 0.52, my = y + Math.sin(b.mark) * R * 0.52;
-  ctx.fillStyle = isRed ? "rgba(255,255,255,.75)" : "rgba(214,48,49,.8)";
+  ctx.fillStyle = kind === "cue" ? "rgba(214,48,49,.8)" : "rgba(255,255,255,.8)";
   ctx.beginPath(); ctx.arc(mx, my, 3.4, 0, 7); ctx.fill();
   ctx.fillStyle = "rgba(255,255,255,.85)";
   ctx.beginPath(); ctx.arc(x - R * 0.36, y - R * 0.42, R * 0.20, 0, 7); ctx.fill();
@@ -1156,10 +1414,10 @@ function draw(now) {
   // 흔적: 수구 노랑, 1적구 주황
   for (var i = 0; i < traces.length; i++) {
     var tr = traces[i];
-    if (tr.kind === "cue") drawPath(tr.pts, "#ffd21f", 4.6, null, 0.95, true);
-    else drawPath(tr.pts, "#ff6a3d", 4.6, null, 0.95, true);
+    var trColor = tr.kind === "cue" ? "#ffd21f" : tr.kind === "yellow" ? "#69db7c" : "#ff6a3d";
+    drawPath(tr.pts, trColor, 4.6, null, 0.95, true);
     if (tr.pts.length) {
-      ctx.fillStyle = tr.kind === "cue" ? "#ffd21f" : "#ff6a3d";
+      ctx.fillStyle = trColor;
       ctx.beginPath(); ctx.arc(RAIL + tr.pts[0].x, RAIL + tr.pts[0].y, 5, 0, 7); ctx.fill();
     }
   }
@@ -1188,20 +1446,22 @@ function draw(now) {
     });
     ctx.restore();
   }
-  if (red.present) {
-    var alpha = (drag && drag.type === "red" && !redInside()) ? 0.45 : 1;
-    drawBall(red, true, alpha);
+  [["red", red], ["yellow", yellow]].forEach(function (pair) {
+    var kind = pair[0], ball = pair[1];
+    if (!ball.present) return;
+    var alpha = (drag && drag.type === kind && !ballInside(ball)) ? 0.45 : 1;
+    drawBall(ball, kind, alpha);
     if (alpha < 1) {
       ctx.save();
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 3.4; ctx.lineCap = "round";
-      var x = RAIL + red.x, y = RAIL + red.y;
+      var x = RAIL + ball.x, y = RAIL + ball.y;
       ctx.beginPath();
       ctx.moveTo(x - 9, y - 9); ctx.lineTo(x + 9, y + 9);
       ctx.moveTo(x + 9, y - 9); ctx.lineTo(x - 9, y + 9);
       ctx.stroke(); ctx.restore();
     }
-  }
-  drawBall(cue, false, 1);
+  });
+  drawBall(cue, "cue", 1);
   drawCueStick(now);
   // 충돌 번쩍임
   for (var f = flashes.length - 1; f >= 0; f--) {
@@ -1215,9 +1475,10 @@ function draw(now) {
     ctx.restore();
   }
 }
-function redInside() {
-  return red.x >= R * 0.4 && red.x <= W - R * 0.4 && red.y >= R * 0.4 && red.y <= H - R * 0.4;
+function ballInside(ball) {
+  return ball.x >= R * 0.4 && ball.x <= W - R * 0.4 && ball.y >= R * 0.4 && ball.y <= H - R * 0.4;
 }
+function redInside() { return ballInside(red); }
 
 /* ================= 샷 진행 ================= */
 var live = null; // 굴러가는 동안의 물리 상태
@@ -1226,6 +1487,7 @@ function startShot() {
   ensureAudio();
   undoStack.push({
     cueX: cue.x, cueY: cue.y, redX: red.x, redY: red.y, redPresent: red.present,
+    yellowX: yellow.x, yellowY: yellow.y, yellowPresent: yellow.present,
     aim: aim, traceCount: traces.length
   });
   if (undoStack.length > 20) undoStack.shift();
@@ -1238,10 +1500,13 @@ function launch() {
   live = launchState();
   cue.vx = live.cue.vx; cue.vy = live.cue.vy; cue.wx = live.cue.wx; cue.wy = live.cue.wy; cue.side = live.cue.side;
   red.vx = 0; red.vy = 0; red.wx = 0; red.wy = 0; red.side = 0;
+  yellow.vx = 0; yellow.vy = 0; yellow.wx = 0; yellow.wy = 0; yellow.side = 0;
   shotInfo = {
     cueTrace: { kind: "cue", pts: [{ x: cue.x, y: cue.y }] },
     redTrace: null, redStart: { x: red.x, y: red.y },
-    hit: false, cueCushions: 0, t: 0, hits: [], returnDist: null, startX: cue.x, startY: cue.y
+    yellowTrace: null, yellowStart: { x: yellow.x, y: yellow.y },
+    hit: false, hitRed: false, hitYellow: false, score: false, cushionsBeforeSecond: null,
+    cueCushions: 0, t: 0, hits: [], returnDist: null, startX: cue.x, startY: cue.y
   };
   traces.push(shotInfo.cueTrace);
   sndCueHit(power);
@@ -1252,18 +1517,21 @@ function finishShot() {
   phase = "aim"; live = null;
   cue.vx = cue.vy = cue.wx = cue.wy = 0;
   red.vx = red.vy = red.wx = red.wy = 0;
+  yellow.vx = yellow.vy = yellow.wx = yellow.wy = 0;
   if (rollGain) rollGain.gain.value = 0;
   var parts = [];
-  if (red.present) parts.push(shotInfo.hit ? "1적구 맞힘" : "1적구 빗나감");
+  if (shotInfo.score) parts.push("득점!");
+  if (red.present) parts.push(shotInfo.hitRed ? "빨간공 맞힘" : "빨간공 빗나감");
+  if (yellow.present) parts.push(shotInfo.hitYellow ? "노란공 맞힘" : "노란공 빗나감");
   parts.push("수구 쿠션 " + shotInfo.cueCushions + "회");
-  if (currentSystem) {
+  if (currentSystem && !currentSystem.recommend) {
     labActual = labArrival(currentSystem, shotInfo.hits, shotInfo.returnDist);
     parts.push(currentSystem.returnHome
       ? currentSystem.name + ": 3쿠션 뒤 출발 자리까지 " + (labActual ? labActual.error.toFixed(2) + "칸" : "—")
       : currentSystem.name + " 도착 오차 " +
         (labActual && labActual.error !== null ? fmtErr(labActual.error) : "도착 쿠션 다름"));
   }
-  resultText = parts.join(" · ") + " — 노란 선이 수구, 주황 선이 1적구 흔적";
+  resultText = parts.join(" · ") + " — 노란 선 수구, 주황 선 빨간공, 초록 선 노란공 흔적";
   shotInfo = null;
   sndStop();
   computePrediction();
@@ -1283,19 +1551,22 @@ function frame(now) {
     live.red.x = red.x; live.red.y = red.y; live.red.vx = red.vx; live.red.vy = red.vy;
     live.red.wx = red.wx; live.red.wy = red.wy; live.red.side = red.side;
     live.redPresent = red.present;
+    live.yellow.x = yellow.x; live.yellow.y = yellow.y; live.yellow.vx = yellow.vx; live.yellow.vy = yellow.vy;
+    live.yellow.wx = yellow.wx; live.yellow.wy = yellow.wy; live.yellow.side = yellow.side;
+    live.yellowPresent = yellow.present;
     var steps = Math.max(1, Math.round(dtReal / (1 / 240)));
     var sdt = dtReal / steps;
     for (var s = 0; s < steps; s++) {
       var ev = stepPhysics(live, sdt);
       for (var i = 0; i < ev.length; i++) {
         if (ev[i].type === "ball") {
-          shotInfo.hit = true;
+          if (ev[i].kinds.indexOf("cue") >= 0) shotInfo.hit = true;
           sndBallHit(ev[i].impact);
           flashes.push({ x: ev[i].x, y: ev[i].y, t: now, color: "#ffd21f" });
         } else if (ev[i].type === "cushion") {
-          if (ev[i].isCue) { shotInfo.cueCushions++; shotInfo.hits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); }
+          if (ev[i].isCue === true) { shotInfo.cueCushions++; shotInfo.hits.push({ wall: ev[i].wall, x: ev[i].x, y: ev[i].y }); }
           sndCushion(ev[i].impact);
-          flashes.push({ x: ev[i].x, y: ev[i].y, t: now, color: ev[i].isCue ? "#ffffff" : "#ff9a6a" });
+          flashes.push({ x: ev[i].x, y: ev[i].y, t: now, color: ev[i].isCue === true ? "#ffffff" : "#ff9a6a" });
         }
       }
     }
@@ -1303,8 +1574,14 @@ function frame(now) {
     cue.wx = live.cue.wx; cue.wy = live.cue.wy; cue.side = live.cue.side;
     red.x = live.red.x; red.y = live.red.y; red.vx = live.red.vx; red.vy = live.red.vy;
     red.wx = live.red.wx; red.wy = live.red.wy; red.side = live.red.side;
+    yellow.x = live.yellow.x; yellow.y = live.yellow.y; yellow.vx = live.yellow.vx; yellow.vy = live.yellow.vy;
+    yellow.wx = live.yellow.wx; yellow.wy = live.yellow.wy; yellow.side = live.yellow.side;
+    shotInfo.hitRed = live.hitRed; shotInfo.hitYellow = live.hitYellow;
+    shotInfo.cushionsBeforeSecond = live.cushionsBeforeSecond;
+    shotInfo.score = isScore(live);
     cue.mark += speed(cue) * dtReal / R;
     red.mark += speed(red) * dtReal / R;
+    yellow.mark += speed(yellow) * dtReal / R;
     // 흔적 기록
     var cp = shotInfo.cueTrace.pts;
     if (dist(cue.x, cue.y, cp[cp.length - 1].x, cp[cp.length - 1].y) > 4)
@@ -1318,8 +1595,17 @@ function frame(now) {
       if (dist(red.x, red.y, rp[rp.length - 1].x, rp[rp.length - 1].y) > 4)
         rp.push({ x: red.x, y: red.y });
     }
+    if (yellow.present && speed(yellow) > 1) {
+      if (!shotInfo.yellowTrace) {
+        shotInfo.yellowTrace = { kind: "yellow", pts: [{ x: shotInfo.yellowStart.x, y: shotInfo.yellowStart.y }] };
+        traces.push(shotInfo.yellowTrace);
+      }
+      var yp = shotInfo.yellowTrace.pts;
+      if (dist(yellow.x, yellow.y, yp[yp.length - 1].x, yp[yp.length - 1].y) > 4)
+        yp.push({ x: yellow.x, y: yellow.y });
+    }
     if (rollGain && soundOn)
-      rollGain.gain.value = clamp(Math.max(speed(cue), speed(red)) / 2600, 0, 0.30);
+      rollGain.gain.value = clamp(Math.max(speed(cue), speed(red), speed(yellow)) / 2600, 0, 0.30);
     if (shotInfo.cueCushions >= 3) {
       var rd2 = dist(cue.x, cue.y, shotInfo.startX, shotInfo.startY);
       if (shotInfo.returnDist === null || rd2 < shotInfo.returnDist) shotInfo.returnDist = rd2;
@@ -1328,6 +1614,7 @@ function frame(now) {
     if ((shotInfo.t > 0.25 && bothStopped(live)) || shotInfo.t > 22) {
       cp.push({ x: cue.x, y: cue.y });
       if (shotInfo.redTrace) shotInfo.redTrace.pts.push({ x: red.x, y: red.y });
+      if (shotInfo.yellowTrace) shotInfo.yellowTrace.pts.push({ x: yellow.x, y: yellow.y });
       finishShot();
     }
   }
@@ -1352,22 +1639,40 @@ function pointerPos(e) {
     scale: TW / rect.width
   };
 }
+function pushOutFromOthers(ball, nx, ny) {
+  var others = [cue, red, yellow];
+  for (var i = 0; i < others.length; i++) {
+    var o = others[i];
+    if (o === ball || !o.present) continue;
+    if (dist(nx, ny, o.x, o.y) < R * 2) {
+      var a = Math.atan2(ny - o.y, nx - o.x) || 0.7;
+      nx = clamp(o.x + Math.cos(a) * R * 2, R, W - R);
+      ny = clamp(o.y + Math.sin(a) * R * 2, R, H - R);
+      if (dist(nx, ny, o.x, o.y) < R * 2 - 0.5) return null;
+    }
+  }
+  return [nx, ny];
+}
 canvas.addEventListener("pointerdown", function (e) {
   ensureAudio();
   if (phase !== "aim") return;
   var p = pointerPos(e);
   var grab = Math.max(R * 2.1, 30 * p.scale);
   canvas.setPointerCapture(e.pointerId);
-  if (red.present && dist(p.x, p.y, red.x, red.y) < grab &&
-      dist(p.x, p.y, red.x, red.y) <= dist(p.x, p.y, cue.x, cue.y)) {
-    drag = { type: "red", dx: red.x - p.x, dy: red.y - p.y };
-  } else if (dist(p.x, p.y, cue.x, cue.y) < grab) {
-    drag = { type: "cue", dx: cue.x - p.x, dy: cue.y - p.y };
+  var candidates = [{ type: "cue", ball: cue }];
+  if (red.present) candidates.push({ type: "red", ball: red });
+  if (yellow.present) candidates.push({ type: "yellow", ball: yellow });
+  var best = null, bestD = 1e18;
+  candidates.forEach(function (c) {
+    var d = dist(p.x, p.y, c.ball.x, c.ball.y);
+    if (d < grab && d < bestD) { best = c; bestD = d; }
+  });
+  if (best) {
+    drag = { type: best.type, dx: best.ball.x - p.x, dy: best.ball.y - p.y, moved: false };
   } else {
-    // 큐대를 잡았는지 (수구 뒤쪽 선분 근처)
     var dx = Math.cos(aim), dy = Math.sin(aim);
     var relX = p.x - cue.x, relY = p.y - cue.y;
-    var along = -(relX * dx + relY * dy);          // 뒤쪽 거리
+    var along = -(relX * dx + relY * dy);
     var perp = Math.abs(relX * dy - relY * dx);
     if (along > R && along < 500 && perp < 34 * p.scale) drag = { type: "cueStick" };
     else {
@@ -1381,24 +1686,20 @@ canvas.addEventListener("pointerdown", function (e) {
 canvas.addEventListener("pointermove", function (e) {
   if (!drag || phase !== "aim") return;
   var p = pointerPos(e);
-  if (drag.type === "cue") {
-    var nx = clamp(p.x + drag.dx, R, W - R);
-    var ny = clamp(p.y + drag.dy, R, H - R);
-    if (red.present && dist(nx, ny, red.x, red.y) < R * 2) {
-      var a = Math.atan2(ny - red.y, nx - red.x);
-      nx = clamp(red.x + Math.cos(a) * R * 2, R, W - R);
-      ny = clamp(red.y + Math.sin(a) * R * 2, R, H - R);
-      if (dist(nx, ny, red.x, red.y) < R * 2 - 0.5) return;
-    }
-    cue.x = nx; cue.y = ny;
-    settingsChanged();
-  } else if (drag.type === "red") {
-    red.x = clamp(p.x + drag.dx, -RAIL + 6, W + RAIL - 6);
-    red.y = clamp(p.y + drag.dy, -RAIL + 6, H + RAIL - 6);
-    if (redInside() && dist(red.x, red.y, cue.x, cue.y) < R * 2) {
-      var a2 = Math.atan2(red.y - cue.y, red.x - cue.x);
-      red.x = clamp(cue.x + Math.cos(a2) * R * 2, R, W - R);
-      red.y = clamp(cue.y + Math.sin(a2) * R * 2, R, H - R);
+  if (drag.type === "cue" || drag.type === "red" || drag.type === "yellow") {
+    var ball = drag.type === "cue" ? cue : drag.type === "red" ? red : yellow;
+    drag.moved = true;
+    if (drag.type === "cue") {
+      var pos = pushOutFromOthers(ball, clamp(p.x + drag.dx, R, W - R), clamp(p.y + drag.dy, R, H - R));
+      if (!pos) return;
+      ball.x = pos[0]; ball.y = pos[1];
+    } else {
+      ball.x = clamp(p.x + drag.dx, -RAIL + 6, W + RAIL - 6);
+      ball.y = clamp(p.y + drag.dy, -RAIL + 6, H + RAIL - 6);
+      if (ballInside(ball)) {
+        var pos2 = pushOutFromOthers(ball, clamp(ball.x, R, W - R), clamp(ball.y, R, H - R));
+        if (pos2) { ball.x = pos2[0]; ball.y = pos2[1]; }
+      }
     }
     settingsChanged();
   } else if (drag.type === "aim") {
@@ -1415,18 +1716,25 @@ canvas.addEventListener("pointermove", function (e) {
 });
 function endDrag(e) {
   if (!drag) return;
-  if (drag.type === "red" && !redInside()) {
-    red.present = false;
-    resultText = null;
-    hintShown = false;
-    computePrediction();
-    refreshControls();
-  } else if (drag.type === "red") {
-    red.x = clamp(red.x, R, W - R);
-    red.y = clamp(red.y, R, H - R);
-    settingsChanged();
+  var wasBall = drag.type === "cue" || drag.type === "red" || drag.type === "yellow";
+  var moved = drag.moved;
+  if (drag.type === "red" || drag.type === "yellow") {
+    var ball = drag.type === "red" ? red : yellow;
+    if (!ballInside(ball)) {
+      ball.present = false;
+      resultText = null;
+      hintShown = false;
+      computePrediction();
+      refreshControls();
+    } else {
+      ball.x = clamp(ball.x, R, W - R);
+      ball.y = clamp(ball.y, R, H - R);
+      settingsChanged();
+    }
   }
   drag = null;
+  // 공을 새로 놓으면 맞는 시스템을 자동으로 분석해 알려 준다
+  if (wasBall && moved) scheduleRecommend();
 }
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
@@ -1578,7 +1886,7 @@ document.getElementById("shotBtn").addEventListener("click", startShot);
 document.getElementById("clearBtn").addEventListener("click", function () {
   ensureAudio();
   traces = [];
-  if (shotInfo) { shotInfo.cueTrace.pts = [{ x: cue.x, y: cue.y }]; traces.push(shotInfo.cueTrace); shotInfo.redTrace = null; }
+  if (shotInfo) { shotInfo.cueTrace.pts = [{ x: cue.x, y: cue.y }]; traces.push(shotInfo.cueTrace); shotInfo.redTrace = null; shotInfo.yellowTrace = null; }
   tone(660, 0.09, 0.08);
 });
 document.getElementById("undoBtn").addEventListener("click", function () {
@@ -1587,30 +1895,36 @@ document.getElementById("undoBtn").addEventListener("click", function () {
   var s = undoStack.pop();
   cue.x = s.cueX; cue.y = s.cueY;
   red.x = s.redX; red.y = s.redY; red.present = s.redPresent;
+    if (s.yellowX !== undefined) { yellow.x = s.yellowX; yellow.y = s.yellowY; yellow.present = s.yellowPresent; }
   aim = s.aim;
   traces = traces.slice(0, s.traceCount);
   resultText = null; hintShown = false;
   computePrediction(); refreshControls();
   tone(520, 0.09, 0.08);
 });
-document.getElementById("redBtn").addEventListener("click", function () {
+function toggleObjectBall(ball) {
   if (phase !== "aim") return;
   ensureAudio();
-  if (red.present) {
-    red.present = false;
+  if (ball.present) {
+    ball.present = false;
   } else {
-    red.present = true;
-    // 수구와 겹치지 않는 자리 찾기
-    var spots = [[680, 205], [720, 320], [300, 160], [500, 250], [780, 140], [220, 360]];
+    ball.present = true;
+    var spots = [[680, 205], [800, 365], [720, 320], [300, 160], [500, 250], [780, 140], [220, 360], [860, 120]];
     for (var i = 0; i < spots.length; i++) {
-      if (dist(spots[i][0], spots[i][1], cue.x, cue.y) > R * 3) { red.x = spots[i][0]; red.y = spots[i][1]; break; }
-      red.x = spots[i][0]; red.y = spots[i][1];
+      var ok = dist(spots[i][0], spots[i][1], cue.x, cue.y) > R * 3;
+      [red, yellow].forEach(function (o) {
+        if (o !== ball && o.present && dist(spots[i][0], spots[i][1], o.x, o.y) <= R * 3) ok = false;
+      });
+      ball.x = spots[i][0]; ball.y = spots[i][1];
+      if (ok) break;
     }
   }
   hintShown = false;
   settingsChanged();
-  tone(red.present ? 740 : 440, 0.09, 0.08);
-});
+  tone(ball.present ? 740 : 440, 0.09, 0.08);
+}
+document.getElementById("redBtn").addEventListener("click", function () { toggleObjectBall(red); });
+document.getElementById("yellowBtn").addEventListener("click", function () { toggleObjectBall(yellow); });
 /* 천·공 상태 탭과 미세 조절 슬라이더 */
 document.querySelectorAll("#clothGroup .pill").forEach(function (b) {
   b.addEventListener("click", function () {
@@ -1637,21 +1951,266 @@ document.querySelectorAll("#ballGroup .pill").forEach(function (b) {
   });
 });
 
-/* 시스템 실험실 탭 */
+/* 시스템 실험실 탭과 공 배치 상황 버튼 */
 (function buildLabTabs() {
   var tabs = document.getElementById("labTabs");
   SYSTEMS.forEach(function (sys) {
     var b = document.createElement("button");
     b.className = "pill"; b.textContent = sys.short;
     b.title = sys.name;
-    b.addEventListener("click", function () { ensureAudio(); applySystem(sys); tone(740, 0.08, 0.07); });
+    b.addEventListener("click", function () { ensureAudio(); applySystem(sys, 0); tone(740, 0.08, 0.07); });
     tabs.appendChild(b);
   });
+  var pbtns = document.getElementById("presetBtns");
+  for (var i = 0; i < 10; i++) {
+    (function (idx) {
+      var b = document.createElement("button");
+      b.className = "pill"; b.textContent = idx + 1;
+      b.title = "공 배치 상황 " + (idx + 1);
+      b.addEventListener("click", function () {
+        ensureAudio();
+        applySystem(baseSystem() || SYSTEMS[0], idx);
+        tone(660 + idx * 30, 0.08, 0.07);
+      });
+      pbtns.appendChild(b);
+    })(i);
+  }
   document.getElementById("labSetupBtn").addEventListener("click", function () {
     ensureAudio();
-    if (currentSystem) applySystem(currentSystem);
+    if (currentSystem) applySystem(baseSystem(), currentPresetIndex);
+  });
+  document.getElementById("recBtn").addEventListener("click", function () {
+    ensureAudio();
+    runRecommend();
   });
 })();
+
+/* ================= 배치 분석 · 시스템 추천 =================
+   지금 놓인 공 배치를 두고 11개 시스템의 후보 샷을 시뮬레이션해,
+   득점 가능성·쿠션 순서·2적구까지 거리로 순위를 매긴다. */
+var lastRecommendations = [];
+var recTimer = null, recCacheKey = "";
+var SYSTEM_PATTERN = {
+  fivehalf: "LSL", plus: "SLL", plus2: "SLL", half: "LSL", ball: "LSL",
+  reverse: "LLS", double: "LLS", sunrise: "LSL", sym30: "LSLL",
+  rodriguez: "LS", jejari: ""
+};
+function wallKind(w) { return (w === "T" || w === "B") ? "L" : "S"; }
+function simulateCandidate(cand) {
+  var saved = { aim: aim, tipSide: tipSide, tipVert: tipVert, power: power };
+  aim = cand.aimAngle; tipSide = cand.tipSide; tipVert = cand.tipVert; power = cand.power;
+  var st = launchState();
+  var walls = [], minAfter3 = null, minToFirst = 1e18;
+  var dt = 1 / 160, t = 0;
+  while (t < 11 && st.cueCushions <= 7) {
+    var ev = stepPhysics(st, dt);
+    t += dt;
+    for (var i = 0; i < ev.length; i++)
+      if (ev[i].type === "cushion" && ev[i].isCue === true) walls.push(ev[i].wall);
+    if (cand.firstKind) {
+      var fb = st[cand.firstKind];
+      var d1 = dist(st.cue.x, st.cue.y, fb.x, fb.y);
+      if (d1 < minToFirst) minToFirst = d1;
+    }
+    if (cand.secondKind && st.hitOrder.length >= 1 && st.cueCushions >= 3) {
+      var sb = st[cand.secondKind];
+      var d2 = dist(st.cue.x, st.cue.y, sb.x, sb.y);
+      if (minAfter3 === null || d2 < minAfter3) minAfter3 = d2;
+    }
+    if (t > 0.2 && speed(st.cue) < 26 && st.cueCushions >= 3) break;
+    if (t > 0.2 && bothStopped(st)) break;
+  }
+  aim = saved.aim; tipSide = saved.tipSide; tipVert = saved.tipVert; power = saved.power;
+  return {
+    hitRed: st.hitRed, hitYellow: st.hitYellow, hitOrder: st.hitOrder.slice(),
+    cushions: st.cueCushions, cushionsBeforeSecond: st.cushionsBeforeSecond,
+    score: isScore(st), walls: walls, minAfter3: minAfter3, minToFirst: minToFirst,
+    endX: st.cue.x, endY: st.cue.y
+  };
+}
+function candidateScore(sys, cand, r) {
+  var s = 0;
+  var objs = objectBalls();
+  if (r.score) s += 10000;
+  if (cand.firstKind && r.hitOrder.indexOf(cand.firstKind) >= 0) s += 1200;
+  if (cand.secondKind && r.hitOrder.indexOf(cand.secondKind) >= 0) s += 800;
+  if (r.cushionsBeforeSecond !== null) s += Math.min(r.cushionsBeforeSecond, 5) * 150 - Math.max(0, r.cushionsBeforeSecond - 3) * 60;
+  else s += Math.min(r.cushions, 3) * 80;
+  if (objs.length >= 2) s -= (r.minAfter3 === null ? 260 : r.minAfter3) / 7;
+  else if (objs.length === 1 && !(cand.firstKind && r.hitOrder.length)) s -= Math.min(r.minToFirst, 400) / 8;
+  var pat = SYSTEM_PATTERN[sys.id] || "";
+  var seq = r.walls.map(wallKind).join("");
+  if (pat && seq.indexOf(pat) === 0) s += 450;
+  else if (pat) {
+    var pre = 0;
+    while (pre < pat.length && pre < seq.length && pat[pre] === seq[pre]) pre++;
+    s += pre * 90;
+  }
+  if (sys.id === "jejari") {
+    var home = dist(r.endX, r.endY, cue.x, cue.y);
+    s -= Math.min(home, 500) / 6;
+  }
+  return s;
+}
+function systemCandidates(sys) {
+  var objs = objectBalls();
+  var cands = [];
+  var tipMag = Math.abs(sys.tipSide);
+  var tipOptions = tipMag === 0 ? [0] : [tipMag, -tipMag];
+  var ballFirst = sys.id === "ball" || sys.id === "sunrise" || sys.id === "rodriguez";
+  if (ballFirst && objs.length) {
+    objs.forEach(function (first) {
+      var second = objs.filter(function (o) { return o.kind !== first.kind; })[0];
+      [0.125, 0.25, 0.375, 0.5, 0.625, 0.75].forEach(function (thick) {
+        [1, -1].forEach(function (side) {
+          tipOptions.forEach(function (ts) {
+            var dd = Math.max(dist(cue.x, cue.y, first.ball.x, first.ball.y), R * 2);
+            var alpha = Math.asin(clamp(R * 2 * (1 - thick) / dd, 0, 0.999));
+            cands.push({
+              aimAngle: Math.atan2(first.ball.y - cue.y, first.ball.x - cue.x) + side * alpha,
+              tipSide: ts, tipVert: sys.tipVert, power: sys.power,
+              firstKind: first.kind, secondKind: second ? second.kind : null,
+              aimPt: [first.ball.x, first.ball.y],
+              aimLabel: first.name + " 두께 " + Math.round(thick * 8) + "/8",
+              thick: thick
+            });
+          });
+        });
+      });
+    });
+  } else {
+    var pat = SYSTEM_PATTERN[sys.id] || "";
+    var walls = pat.charAt(0) === "S" ? ["L", "R"] : pat.charAt(0) === "L" ? ["T", "B"] : ["T", "B", "L", "R"];
+    var first = objs[0], second = objs[1];
+    walls.forEach(function (wall) {
+      var pts = [];
+      if (wall === "T" || wall === "B") {
+        for (var x = 62.5; x < 1000; x += 62.5) pts.push([x, wall === "T" ? 0 : 500]);
+      } else {
+        for (var y = 62.5; y < 500; y += 62.5) pts.push([wall === "L" ? 0 : 1000, y]);
+      }
+      pts.forEach(function (pt) {
+        tipOptions.forEach(function (ts) {
+          cands.push({
+            aimAngle: Math.atan2(pt[1] - cue.y, pt[0] - cue.x),
+            tipSide: ts, tipVert: sys.tipVert, power: sys.power,
+            firstKind: first ? first.kind : null, secondKind: second ? second.kind : null,
+            aimPt: pt,
+            aimLabel: ({ T: "위 장쿠션", B: "아래 장쿠션", L: "왼쪽 단쿠션", R: "오른쪽 단쿠션" })[wall] +
+              " " + ((wall === "T" || wall === "B" ? pt[0] : pt[1]) / 125).toFixed(1) + "칸 지점"
+          });
+        });
+      });
+    });
+  }
+  return cands;
+}
+function bestForSystem(sys) {
+  var best = null;
+  systemCandidates(sys).forEach(function (cand) {
+    var r = simulateCandidate(cand);
+    var s = candidateScore(sys, cand, r);
+    if (!best || s > best.score) best = { sys: sys, cand: cand, result: r, score: s };
+  });
+  if (!best) return null;
+  // 겨냥 각도·당점·세기를 조금씩 바꿔 다듬는다
+  var base = best.cand;
+  [-0.03, -0.015, 0.015, 0.03].forEach(function (da) {
+    [-1, 0, 1].forEach(function (dtip) {
+      [-1, 0, 1].forEach(function (dp) {
+        if (!da && !dtip && !dp) return;
+        var cand = {};
+        for (var k in base) cand[k] = base[k];
+        cand.aimAngle = base.aimAngle + da;
+        cand.tipSide = clamp(base.tipSide + dtip, -3, 3);
+        cand.power = clamp(base.power + dp, 1, 10);
+        var r = simulateCandidate(cand);
+        var s = candidateScore(sys, cand, r);
+        if (s > best.score) best = { sys: sys, cand: cand, result: r, score: s };
+      });
+    });
+  });
+  return best;
+}
+function recommendReason(rec) {
+  var r = rec.result, cand = rec.cand;
+  var objs = objectBalls();
+  var secondName = cand.secondKind === "red" ? "빨간공" : cand.secondKind === "yellow" ? "노란공" : "";
+  var parts = [];
+  if (r.score) parts.push("득점 길이 나옵니다");
+  else if (objs.length >= 2 && r.hitOrder.length >= 2)
+    parts.push("두 공은 맞지만 두 번째 공 전에 쿠션 " + r.cushionsBeforeSecond + "회뿐입니다");
+  else if (r.hitOrder.length >= 1 && objs.length >= 2)
+    parts.push("3쿠션 뒤 " + secondName + "까지 약 " +
+      (r.minAfter3 === null ? "—" : (r.minAfter3 / 125).toFixed(1) + "칸"));
+  else if (r.hitOrder.length >= 1) parts.push("목적구를 맞히는 길입니다");
+  else parts.push("쿠션 " + Math.min(r.cushions, 7) + "회 도는 길입니다");
+  var firstBall = cand.firstKind === "red" ? red : cand.firstKind === "yellow" ? yellow : null;
+  if (firstBall && firstBall.present) {
+    var railDist = Math.min(firstBall.y, H - firstBall.y);
+    if (railDist < 95) parts.push("1적구가 장쿠션 가까이 있습니다");
+  }
+  if (Math.min(cue.x, W - cue.x) < 130 && (rec.sys.id === "plus" || rec.sys.id === "plus2"))
+    parts.push("수구가 단쿠션 쪽입니다");
+  return parts.join(" · ");
+}
+function tipLabel(ts, tv) {
+  var side = ts === 0 ? "중심" : (ts < 0 ? "좌" : "우") + Math.abs(ts) + "팁";
+  var vert = tv >= 2 ? "밀기" : tv === 1 ? "살짝 밀기" : tv === 0 ? "중단" : tv === -1 ? "살짝 끌어치기" : "끌어치기";
+  return side + " · " + vert;
+}
+function runRecommend() {
+  if (phase !== "aim") return;
+  var box = document.getElementById("recResult");
+  if (!objectBalls().length) {
+    box.textContent = "목적구가 없어 추천할 수 없습니다. 빨간공이나 노란공을 넣어 주세요.";
+    return;
+  }
+  box.textContent = "배치를 분석하는 중입니다…";
+  setTimeout(function () {
+    var recs = SYSTEMS.map(bestForSystem).filter(Boolean);
+    recs.sort(function (a, b) { return b.score - a.score; });
+    lastRecommendations = recs.slice(0, 3);
+    box.innerHTML = "";
+    lastRecommendations.forEach(function (rec, i) {
+      var b = document.createElement("button");
+      b.className = "rec-item";
+      b.innerHTML = "<b>" + (i + 1) + "순위 " + rec.sys.name + "</b> — " + recommendReason(rec) +
+        "<br>겨냥: " + rec.cand.aimLabel + " · 당점 " + tipLabel(rec.cand.tipSide, rec.cand.tipVert) +
+        " · 세기 " + rec.cand.power + " (누르면 이 길로 전환)";
+      b.addEventListener("click", function () { ensureAudio(); applyRecommendation(i); });
+      box.appendChild(b);
+    });
+  }, 30);
+}
+function scheduleRecommend() {
+  if (phase !== "aim" || !objectBalls().length) return;
+  var key = [cue.x, cue.y, red.x, red.y, red.present, yellow.x, yellow.y, yellow.present]
+    .map(function (v) { return typeof v === "number" ? Math.round(v) : v; }).join(",");
+  if (key === recCacheKey) return;
+  recCacheKey = key;
+  if (recTimer) clearTimeout(recTimer);
+  recTimer = setTimeout(runRecommend, 400);
+}
+function applyRecommendation(i) {
+  var rec = lastRecommendations[i];
+  if (!rec || phase !== "aim") return;
+  var m = {};
+  for (var k in rec.sys) m[k] = rec.sys[k];
+  m.recommend = true;
+  m.aimPt = rec.cand.aimPt;
+  var secondBall = rec.cand.secondKind === "red" ? red : rec.cand.secondKind === "yellow" ? yellow : null;
+  m.arrPt = secondBall && secondBall.present ? [secondBall.x, secondBall.y] : [rec.result.endX, rec.result.endY];
+  m.formula = recommendReason(rec);
+  m.startN = "지금 배치"; m.aimN = rec.cand.aimLabel; m.arrN = rec.result.score ? "득점" : "2적구";
+  currentSystem = m; labActual = null;
+  aim = rec.cand.aimAngle;
+  tipSide = rec.cand.tipSide; tipVert = rec.cand.tipVert; power = rec.cand.power;
+  document.getElementById("power").value = power;
+  traces = []; resultText = null; hintShown = false;
+  settingsChanged();
+  tone(880, 0.09, 0.08);
+}
 document.getElementById("soundBtn").addEventListener("click", function () {
   soundOn = !soundOn;
   this.textContent = soundOn ? "🔊" : "🔇";
@@ -1689,11 +2248,12 @@ function refreshControls() {
   document.getElementById("undoBtn").disabled = phase !== "aim" || undoStack.length === 0;
   document.getElementById("redBtn").textContent = red.present ? "빨간공 빼기" : "빨간공 넣기";
   document.getElementById("redBtn").disabled = phase !== "aim";
+  document.getElementById("yellowBtn").textContent = yellow.present ? "노란공 빼기" : "노란공 넣기";
+  document.getElementById("yellowBtn").disabled = phase !== "aim";
   updateThickUI();
 }
 
 /* ================= 시작 ================= */
-try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("portrait").catch(function () {}); } catch (err) {}
 resize();
 computePrediction();
 refreshControls();
